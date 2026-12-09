@@ -3,17 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Chuyển ngữ - Back Pain Attitudes Questionnaire</title>
-
-  <!-- Tailwind CSS CDN -->
+  <title>Đăng nhập | Chuyển ngữ - Back Pain Attitudes Questionnaire</title>
   <script src="https://cdn.tailwindcss.com"></script>
-
-  <!-- Google Fonts: Inter (hỗ trợ đầy đủ tiếng Việt) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
-  <!-- Cấu hình Tailwind -->
   <script>
     tailwind.config = {
       theme: {
@@ -25,13 +19,11 @@
       }
     };
   </script>
-
-  <!-- Liên kết tệp CSS riêng -->
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body class="min-h-screen flex flex-col bg-sky-50 text-sky-950 antialiased">
+<body data-page="login" class="min-h-screen flex flex-col bg-sky-50 text-sky-950 antialiased">
 
-  <!-- ==================== MÀN HÌNH TẢI ==================== -->
+  <!-- Màn hình tải -->
   <div id="loading-screen" class="no-print fixed inset-0 z-50 flex flex-col items-center justify-center bg-sky-50 text-sky-950 p-6">
     <div class="w-12 h-12 rounded-2xl bg-sky-500 flex items-center justify-center mb-4 animate-pulse shadow-md">
       <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -39,10 +31,10 @@
       </svg>
     </div>
     <h2 class="text-lg font-bold tracking-tight">Đang khởi tạo hệ thống...</h2>
-    <p id="loading-subtitle" class="text-sm text-sky-700 mt-1">Đang kiểm tra trạng thái đăng nhập Firebase</p>
+    <p id="loading-subtitle" class="text-sm text-sky-700 mt-1">Đang kiểm tra phiên đăng nhập Firebase</p>
   </div>
 
-  <!-- ==================== MÀN HÌNH ĐĂNG NHẬP (ĐƠN GIẢN) ==================== -->
+  <!-- Màn hình đăng nhập -->
   <div id="login-screen" class="no-print hidden min-h-screen flex-1 flex items-center justify-center bg-gradient-to-br from-sky-100 via-blue-50 to-sky-200 p-4 sm:p-6">
     <div class="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden border border-sky-200 p-6 sm:p-8 space-y-6">
       <div class="text-center space-y-2">
@@ -55,9 +47,8 @@
         <p class="text-sm text-slate-500">Đăng nhập tài khoản</p>
       </div>
 
-      <!-- Cảnh báo nếu chưa dán Firebase Config khi chạy trên GitHub -->
       <div id="firebase-config-notice" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-800">
-        <strong>Chưa cấu hình Firebase:</strong> Vui lòng điền <code>MANUAL_FIREBASE_CONFIG</code> trong tệp <code>app.js</code> để đăng nhập.
+        <strong>Chưa cấu hình Firebase:</strong> Vui lòng điền <code>MANUAL_FIREBASE_CONFIG</code> trong tệp <code>app.js</code>.
       </div>
 
       <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-4">
@@ -80,209 +71,9 @@
     </div>
   </div>
 
-  <!-- ==================== KHÔNG GIAN LÀM VIỆC CHÍNH ==================== -->
-  <div id="workspace-wrapper" class="hidden flex-1 flex flex-col">
-    <!-- Thanh tiêu đề gọn nhẹ -->
-    <header class="no-print bg-white border-b border-sky-200 sticky top-0 z-30 shadow-sm">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <div class="w-9 h-9 rounded-xl bg-sky-500 flex items-center justify-center shrink-0 shadow-sm">
-            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
-            </svg>
-          </div>
-          <h1 class="text-base sm:text-lg font-bold text-sky-950 tracking-tight">
-            Chuyển ngữ - Back Pain Attitudes Questionnaire
-          </h1>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <!-- Thông tin tài khoản đang đăng nhập -->
-          <div class="flex items-center gap-2 bg-sky-50 rounded-xl px-3 py-1.5 border border-sky-200">
-            <div class="text-right">
-              <div id="user-display-name" class="text-xs font-bold text-sky-950 leading-tight">—</div>
-              <div id="user-display-role" class="text-[11px] text-sky-700 font-medium leading-tight">—</div>
-            </div>
-            <button onclick="handleLogout()" class="ml-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition">
-              Đăng xuất
-            </button>
-          </div>
-        </div>
-      </div>
-    </header>
-
-    <!-- Khu vực thân trang (gồm Sidebar bên trái cho Điều phối viên + Nội dung chính) -->
-    <div class="no-print flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col lg:flex-row gap-5 items-start">
-      <!-- Bảng công cụ bên trái dành riêng cho Điều phối viên -->
-      <aside id="coordinator-sidebar" class="hidden w-full lg:w-64 shrink-0 bg-white rounded-2xl border border-sky-200 shadow-sm p-4 space-y-4 lg:sticky lg:top-20">
-        <div class="space-y-1.5">
-          <div class="text-xs font-bold uppercase tracking-wider text-sky-600 px-2">Điều hướng</div>
-          <nav id="sidebar-tabs" class="flex flex-col gap-1"></nav>
-        </div>
-
-        <div id="coordinator-preview-box" class="hidden pt-3 border-t border-sky-100 space-y-1.5">
-          <label for="preview-role-select" class="block text-xs font-bold uppercase tracking-wider text-sky-600 px-2">Góc nhìn kiểm thử</label>
-          <select id="preview-role-select" onchange="handlePreviewRoleChange(this.value)" class="w-full px-2.5 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-sky-50/60 text-sky-950 focus:ring-2 focus:ring-sky-400 outline-none cursor-pointer">
-            <option value="coordinator">Điều phối viên (Đầy đủ)</option>
-            <option value="t1">Xem thử: Dịch giả T1</option>
-            <option value="t2">Xem thử: Dịch giả T2</option>
-            <option value="t12">Xem thử: Tổng hợp T-12</option>
-            <option value="bt1">Xem thử: Dịch ngược BT1</option>
-            <option value="bt2">Xem thử: Dịch ngược BT2</option>
-            <option value="expert">Xem thử: Hội đồng</option>
-          </select>
-        </div>
-
-        <div class="pt-3 border-t border-sky-100 space-y-1.5">
-          <div class="text-xs font-bold uppercase tracking-wider text-sky-600 px-2">Công cụ</div>
-          <div id="sidebar-actions" class="flex flex-col gap-1.5"></div>
-        </div>
-      </aside>
-
-      <!-- Nội dung chính -->
-      <main id="app-content" class="flex-1 w-full min-w-0"></main>
-    </div>
-  </div>
-
-  <!-- Khu vực in báo cáo PDF -->
-  <div id="print-area" class="hidden p-6"></div>
-
-  <!-- ==================== CÁC HỘP THOẠI (MODALS) ==================== -->
-
-  <!-- Modal Sao lưu JSON & Xuất CSV -->
-  <div id="export-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-xl w-full overflow-hidden border border-sky-200">
-      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between">
-        <h3 class="font-bold text-base">Sao lưu JSON & Xuất báo cáo Excel (CSV)</h3>
-        <button onclick="closeModal('export-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
-      </div>
-      <div class="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
-        <div class="p-4 rounded-xl bg-sky-50/60 border border-sky-100 space-y-2.5">
-          <h4 class="font-semibold text-sm text-sky-950">1. Sao lưu dữ liệu (.JSON)</h4>
-          <div class="flex flex-wrap gap-2">
-            <button onclick="exportJSON('role')" class="px-3 py-2 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white transition">
-              Xuất phần vai trò hiện tại (.json)
-            </button>
-            <button id="btn-export-all-json" onclick="exportJSON('all')" class="px-3 py-2 text-xs font-semibold rounded-lg bg-sky-800 hover:bg-sky-900 text-white transition">
-              Xuất toàn bộ dự án (.json)
-            </button>
-          </div>
-        </div>
-
-        <div id="import-json-section" class="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
-          <h4 class="font-semibold text-sm text-emerald-900">2. Nhập & Gộp lên Firebase (.JSON)</h4>
-          <input type="file" id="json-import-input" accept=".json" onchange="handleImportJSON(event)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
-        </div>
-
-        <div id="export-csv-section" class="p-4 rounded-xl bg-sky-50/60 border border-sky-100 space-y-2.5">
-          <h4 class="font-semibold text-sm text-sky-950">3. Xuất bảng đối chiếu Excel (.CSV)</h4>
-          <button onclick="exportCSV()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-sky-700 hover:bg-sky-800 text-white transition">
-            Tải xuống tệp CSV (UTF-8 BOM)
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Chỉnh sửa Bản gốc -->
-  <div id="source-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-3xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[88vh]">
-      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
-        <div>
-          <h3 class="font-bold text-base">Quản lý Danh sách Mục gốc (EN)</h3>
-          <p class="text-xs text-sky-700">Chỉnh sửa nội dung các mục gốc.</p>
-        </div>
-        <button onclick="closeModal('source-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
-      </div>
-      <div id="source-modal-body" class="p-5 space-y-3 overflow-y-auto flex-1"></div>
-      <div class="px-5 py-3 bg-sky-50/60 border-t border-sky-100 flex items-center justify-end gap-2 shrink-0">
-        <button type="button" onclick="closeModal('source-modal')" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">Hủy</button>
-        <button type="button" onclick="saveSourceItems()" class="px-4 py-2 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">Lưu thay đổi</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal Xem trước Tiền chính thức (Pre-final) -->
-  <div id="preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-4xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
-      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
-        <h3 class="font-bold text-base">Xem trước Bộ câu hỏi Tiền chính thức (Pre-final)</h3>
-        <div class="flex items-center gap-2">
-          <button onclick="printPreFinalOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">In bản thử nghiệm</button>
-          <button onclick="closeModal('preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
-        </div>
-      </div>
-      <div id="preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
-    </div>
-  </div>
-
-  <!-- Modal Cấp / Sửa Tài khoản Chuyên gia -->
-  <div id="account-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden border border-sky-200">
-      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between">
-        <h3 id="account-modal-title" class="font-bold text-base">Cấp tài khoản chuyên gia mới</h3>
-        <button onclick="closeModal('account-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
-      </div>
-      <form id="account-form" onsubmit="saveAccountForm(event)" class="p-5 space-y-3.5 max-h-[82vh] overflow-y-auto">
-        <input type="hidden" id="acc-id" />
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Email đăng nhập *</label>
-          <input id="acc-email" type="email" required class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Vai trò *</label>
-          <select id="acc-role" required class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">
-            <option value="coordinator">Điều phối viên (Coordinator)</option>
-            <option value="t1">Dịch giả xuôi T1 (Informed)</option>
-            <option value="t2">Dịch giả xuôi T2 (Uninformed)</option>
-            <option value="t12">Tổng hợp T-12 (Synthesis)</option>
-            <option value="bt1">Dịch giả ngược BT1 (Blinded)</option>
-            <option value="bt2">Dịch giả ngược BT2 (Blinded)</option>
-            <option value="expert">Thành viên Hội đồng chuyên gia</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Họ và tên *</label>
-          <input id="acc-name" type="text" required class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Học hàm / Học vị</label>
-          <input id="acc-degree" type="text" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Chuyên ngành</label>
-          <input id="acc-specialty" type="text" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Đơn vị công tác</label>
-          <input id="acc-org" type="text" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
-        </div>
-        <div class="pt-3 border-t border-sky-100 flex justify-end gap-2">
-          <button type="button" onclick="closeModal('account-modal')" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">Hủy</button>
-          <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">Lưu tài khoản</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Modal Xác nhận dùng chung -->
-  <div id="confirm-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-sky-200">
-      <div class="p-5 space-y-2.5">
-        <h3 id="confirm-title" class="font-bold text-base text-sky-950">Xác nhận thao tác</h3>
-        <p id="confirm-message" class="text-sm text-slate-600 leading-relaxed whitespace-pre-line break-words"></p>
-      </div>
-      <div class="px-5 py-3 bg-sky-50/60 border-t border-sky-100 flex justify-end gap-2">
-        <button type="button" onclick="closeModal('confirm-modal')" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">Hủy bỏ</button>
-        <button type="button" id="confirm-ok-btn" class="px-4 py-2 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">Đồng ý</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Thông báo nổi (Toast) -->
+  <!-- Thông báo nổi -->
   <div id="toast-container" class="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- Liên kết tệp JavaScript riêng (ES Module) -->
   <script type="module" src="./app.js"></script>
 </body>
 </html>
