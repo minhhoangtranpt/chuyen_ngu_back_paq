@@ -77,14 +77,15 @@ const ROLE_LABELS = {
   expert: 'Hội đồng chuyên gia (Expert)'
 };
 
+// Chỉ Điều phối viên được xem tab Tổng quan & Hồ sơ ('overview')
 const ROLE_CONFIG = {
   coordinator: { tabs: ['overview', 'accounts', 'forward', 'synthesis', 'back', 'expert'], blinded: false, defaultTab: 'overview' },
-  t1:          { tabs: ['forward', 'overview'], blinded: true, forceForward: 't1', defaultTab: 'forward' },
-  t2:          { tabs: ['forward', 'overview'], blinded: true, forceForward: 't2', defaultTab: 'forward' },
-  t12:         { tabs: ['synthesis', 'overview'], blinded: false, defaultTab: 'synthesis' },
-  bt1:         { tabs: ['back', 'overview'], blinded: true, forceBack: 'bt1', defaultTab: 'back' },
-  bt2:         { tabs: ['back', 'overview'], blinded: true, forceBack: 'bt2', defaultTab: 'back' },
-  expert:      { tabs: ['expert', 'overview'], blinded: false, defaultTab: 'expert' }
+  t1:          { tabs: ['forward'], blinded: true, forceForward: 't1', defaultTab: 'forward' },
+  t2:          { tabs: ['forward'], blinded: true, forceForward: 't2', defaultTab: 'forward' },
+  t12:         { tabs: ['synthesis'], blinded: false, defaultTab: 'synthesis' },
+  bt1:         { tabs: ['back'], blinded: true, forceBack: 'bt1', defaultTab: 'back' },
+  bt2:         { tabs: ['back'], blinded: true, forceBack: 'bt2', defaultTab: 'back' },
+  expert:      { tabs: ['expert'], blinded: false, defaultTab: 'expert' }
 };
 
 const TAB_META = {
@@ -168,335 +169,29 @@ function setSyncStatus(status, text) {
   const el = document.getElementById('sync-indicator');
   if (!el) return;
   if (status === 'saving') {
-    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span>${text || 'Đang lưu Cloud...'}</span>`;
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span><span>${text || 'Đang lưu lên Firebase...'}</span>`;
   } else if (status === 'error') {
-    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span><span>${text || 'Lỗi đồng bộ'}</span>`;
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span>${text || 'Lỗi lưu Firebase'}</span>`;
   } else if (status === 'offline') {
-    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-400"></span><span>Chế độ cục bộ</span>`;
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span><span>Chưa kết nối Firebase</span>`;
   } else {
     const time = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Đã lưu Cloud (${time})</span>`;
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>Đã lưu Firebase (${time})</span>`;
   }
 }
 
 // ============================================================================
-// 4. KHỞI TẠO FIREBASE & LẮNG NGHE PHIÊN ĐĂNG NHẬP EMAIL/PASSWORD
-// ============================================================================
-function clearRealtimeListeners() {
-  activeUnsubscribers.forEach(unsub => {
-    try { unsub(); } catch (_) {}
-  });
-  activeUnsubscribers = [];
-}
-
-async function initFirebase() {
-  const loadingSub = document.getElementById('loading-subtitle');
-  if (!firebaseConfig) {
-    isCloudConnected = false;
-    setSyncStatus('offline');
-    const notice = document.getElementById('firebase-config-notice');
-    if (notice) notice.classList.remove('hidden');
-    finishLoading();
-    return;
-  }
-
-  try {
-    app = initializeApp(firebaseConfig);
-    try { getAnalytics(app); } catch (_) { /* Bỏ qua nếu trình duyệt chặn Analytics */ }
-    auth = getAuth(app);
-    db = getFirestore(app);
-
-    if (loadingSub) loadingSub.textContent = 'Đang kiểm tra phiên đăng nhập Email & Mật khẩu...';
-
-    // Chỉ cho phép truy cập khi đã xác thực bằng Email & Mật khẩu (không dùng Anonymous)
-    onAuthStateChanged(auth, async (user) => {
-      if (user && !user.isAnonymous && user.email) {
-        fbUser = user;
-        isCloudConnected = true;
-        const uidEl = document.getElementById('footer-uid');
-        if (uidEl) uidEl.textContent = `${user.email} (${user.uid})`;
-        await bootstrapAuthenticatedSession(user);
-      } else {
-        // Nếu tồn tại phiên ẩn danh cũ, tự động đăng xuất ngay
-        if (user && user.isAnonymous) {
-          try { await signOut(auth); } catch (_) {}
-        }
-        fbUser = null;
-        isCloudConnected = false;
-        state.currentUser = null;
-        state.previewRole = null;
-        clearRealtimeListeners();
-        finishLoading();
-      }
-    });
-  } catch (err) {
-    console.error('Firebase init error:', err);
-    isCloudConnected = false;
-    setSyncStatus('error', 'Không kết nối được Firebase');
-    showToast('Không thể khởi tạo kết nối Firebase.', 'error');
-    finishLoading();
-  }
-}
-
-async function bootstrapAuthenticatedSession(user) {
-  const loadingSub = document.getElementById('loading-subtitle');
-  const errBox = document.getElementById('login-error');
-  try {
-    if (loadingSub) loadingSub.textContent = 'Đang nhận dạng vai trò chuyên gia từ Firebase...';
-    const accSnap = await getDocs(getAccountsCol());
-    const accountsList = [];
-    accSnap.forEach(d => accountsList.push({ id: d.id, ...d.data() }));
-
-    const userEmail = user.email.trim().toLowerCase();
-    let matched = accountsList.find(a => (a.email || '').trim().toLowerCase() === userEmail);
-
-    // Nếu dự án chưa có tài khoản nào trong Firestore, tự động gán tài khoản đăng nhập đầu tiên làm Điều phối viên
-    if (!matched && accountsList.length === 0) {
-      matched = {
-        id: user.uid,
-        email: userEmail,
-        role: 'coordinator',
-        name: user.displayName || userEmail.split('@')[0],
-        degree: '',
-        specialty: 'Điều phối nghiên cứu',
-        org: ''
-      };
-      await setDoc(getAccountDoc(matched.id), matched, { merge: true });
-      accountsList.push(matched);
-    }
-
-    if (!matched) {
-      await signOut(auth);
-      finishLoading();
-      if (errBox) {
-        errBox.textContent = `Tài khoản "${userEmail}" chưa được phân vai trò trong dự án. Vui lòng liên hệ Điều phối viên.`;
-        errBox.classList.remove('hidden');
-      }
-      return;
-    }
-
-    state.accounts = accountsList;
-    state.currentUser = matched;
-    state.previewRole = null;
-
-    const cfg = ROLE_CONFIG[matched.role] || ROLE_CONFIG.coordinator;
-    state.activeTab = cfg.defaultTab;
-    if (cfg.forceForward) state.forwardSubTab = cfg.forceForward;
-    if (cfg.forceBack) state.backSubTab = cfg.forceBack;
-    state.filterGroup = 'ALL';
-    state.searchQuery = '';
-
-    startRealtimeListeners();
-    const loader = document.getElementById('loading-screen');
-    if (loader) loader.classList.add('hidden');
-    showWorkspace();
-    showToast(`Xin chào ${matched.name}! Vai trò tự nhận dạng: ${ROLE_LABELS[matched.role]}.`, 'success');
-  } catch (err) {
-    console.error('Session bootstrap error:', err);
-    finishLoading();
-    if (err && err.code === 'permission-denied') {
-      setSyncStatus('error', 'Thiếu quyền Firestore');
-      if (errBox) {
-        errBox.textContent = 'Firestore từ chối quyền truy cập. Vui lòng kiểm tra Firestore Rules (cho phép request.auth != null).';
-        errBox.classList.remove('hidden');
-      }
-    } else {
-      showToast('Lỗi khi tải dữ liệu phiên đăng nhập.', 'error');
-    }
-  }
-}
-
-function startRealtimeListeners() {
-  if (!db || !fbUser) return;
-  clearRealtimeListeners();
-
-  const unsubAccounts = onSnapshot(
-    getAccountsCol(),
-    (snap) => {
-      const list = [];
-      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-      const order = ['coordinator', 't1', 't2', 't12', 'bt1', 'bt2', 'expert'];
-      list.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
-      state.accounts = list;
-
-      // Tự động cập nhật thông tin tài khoản hiện tại nếu Điều phối viên thay đổi vai trò
-      if (fbUser && fbUser.email) {
-        const updatedMe = list.find(a => (a.email || '').trim().toLowerCase() === fbUser.email.trim().toLowerCase());
-        if (updatedMe) state.currentUser = updatedMe;
-      }
-      if (state.currentUser && state.activeTab === 'accounts') {
-        renderAll();
-      }
-    },
-    (err) => {
-      console.error('Accounts snapshot error:', err);
-      setSyncStatus('error');
-    }
-  );
-
-  const unsubItems = onSnapshot(
-    getItemsCol(),
-    (snap) => {
-      snap.forEach(d => {
-        const id = d.id;
-        if (state.items[id]) {
-          const incoming = d.data();
-          state.items[id] = {
-            ...state.items[id],
-            ...incoming,
-            eq: { ...state.items[id].eq, ...(incoming.eq || {}) }
-          };
-        }
-      });
-      setSyncStatus('saved');
-      if (state.currentUser) {
-        smartRefreshUI();
-      }
-    },
-    (err) => {
-      console.error('Items snapshot error:', err);
-      setSyncStatus('error');
-    }
-  );
-
-  const unsubExperts = onSnapshot(
-    getExpertsDoc(),
-    (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        Object.keys(state.experts).forEach(k => {
-          if (data[k]) state.experts[k] = { ...state.experts[k], ...data[k] };
-        });
-        if (state.currentUser && state.activeTab === 'overview') {
-          smartRefreshUI();
-        }
-      }
-    },
-    (err) => {
-      console.error('Experts snapshot error:', err);
-    }
-  );
-
-  activeUnsubscribers.push(unsubAccounts, unsubItems, unsubExperts);
-}
-
-function smartRefreshUI() {
-  const activeEl = document.activeElement;
-  const isTyping = activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT');
-  if (!isTyping) {
-    renderAll();
-    return;
-  }
-  document.querySelectorAll('[data-bind-item]').forEach(el => {
-    if (el === activeEl) return;
-    const [itemId, field] = el.getAttribute('data-bind-item').split(':');
-    if (state.items[itemId] && el.value !== (state.items[itemId][field] || '')) {
-      el.value = state.items[itemId][field] || '';
-    }
-  });
-}
-
-function finishLoading() {
-  const loader = document.getElementById('loading-screen');
-  if (loader) loader.classList.add('hidden');
-  showLoginScreen();
-}
-
-// ============================================================================
-// 5. ĐĂNG NHẬP EMAIL/MẬT KHẨU & TỰ ĐỘNG NHẬN DẠNG VAI TRÒ
-// ============================================================================
-function showLoginScreen() {
-  document.getElementById('login-screen').classList.remove('hidden');
-  document.getElementById('workspace-wrapper').classList.add('hidden');
-}
-
-function showWorkspace() {
-  document.getElementById('login-screen').classList.add('hidden');
-  document.getElementById('workspace-wrapper').classList.remove('hidden');
-  renderAll();
-}
-
-async function handleLoginSubmit(e) {
-  e.preventDefault();
-  const emailInput = document.getElementById('login-email').value.trim().toLowerCase();
-  const passwordInput = document.getElementById('login-password').value;
-  const errBox = document.getElementById('login-error');
-  const submitBtn = document.getElementById('login-submit-btn');
-
-  if (!auth) {
-    errBox.textContent = 'Chưa kết nối được dịch vụ xác thực Firebase.';
-    errBox.classList.remove('hidden');
-    return;
-  }
-
-  errBox.classList.add('hidden');
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span>Đang xác thực tài khoản...</span>';
-  }
-
-  try {
-    await signInWithEmailAndPassword(auth, emailInput, passwordInput);
-    // onAuthStateChanged sẽ tự động nhận dạng vai trò và mở workspace
-  } catch (err) {
-    console.error('Login error:', err);
-    let msg = 'Đăng nhập thất bại. Vui lòng kiểm tra lại Email và Mật khẩu.';
-    if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
-      msg = 'Email hoặc Mật khẩu không chính xác.';
-    } else if (err.code === 'auth/invalid-email') {
-      msg = 'Định dạng Email không hợp lệ.';
-    } else if (err.code === 'auth/too-many-requests') {
-      msg = 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút.';
-    } else if (err.code === 'auth/operation-not-allowed') {
-      msg = 'Chưa bật phương thức Email/Password trong Firebase Authentication Console.';
-    }
-    errBox.textContent = msg;
-    errBox.classList.remove('hidden');
-  } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.innerHTML = `<span>Đăng nhập bằng Email & Mật khẩu</span><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>`;
-    }
-  }
-}
-
-async function handleLogout() {
-  try {
-    clearRealtimeListeners();
-    if (auth) await signOut(auth);
-  } catch (err) {
-    console.error('Logout error:', err);
-  }
-  state.currentUser = null;
-  state.previewRole = null;
-  const pwdEl = document.getElementById('login-password');
-  if (pwdEl) pwdEl.value = '';
-  showLoginScreen();
-  showToast('Đã đăng xuất khỏi tài khoản.', 'info');
-}
-
-function handlePreviewRoleChange(val) {
-  if (!state.currentUser || state.currentUser.role !== 'coordinator') return;
-  state.previewRole = val === 'coordinator' ? null : val;
-  const effRole = getEffectiveRole();
-  const cfg = ROLE_CONFIG[effRole];
-  if (cfg.forceForward) state.forwardSubTab = cfg.forceForward;
-  if (cfg.forceBack) state.backSubTab = cfg.forceBack;
-  if (!cfg.tabs.includes(state.activeTab)) {
-    state.activeTab = cfg.defaultTab;
-  }
-  renderAll();
-  showToast(`Đang xem giao diện với góc nhìn: ${ROLE_LABELS[effRole]}`, 'info');
-}
-
-// ============================================================================
-// 6. GHI DỮ LIỆU LÊN FIRESTORE (CHỐNG GHI ĐÈ THEO TỪNG TRƯỜNG)
+// 6. GHI DỮ LIỆU TRỰC TIẾP LÊN FIRESTORE (KHÔNG LƯU TRONG TRÌNH DUYỆT)
 // ============================================================================
 function updateItemField(id, field, value) {
   if (!state.items[id]) return;
+  if (!isCloudConnected || !db || !fbUser) {
+    setSyncStatus('error', 'Chưa kết nối Firebase');
+    showToast('Chưa kết nối Firebase. Dữ liệu không thể lưu cục bộ.', 'error');
+    return;
+  }
   state.items[id][field] = value;
 
-  if (!isCloudConnected || !db || !fbUser) return;
   setSyncStatus('saving');
   const timerKey = `item_${id}_${field}`;
   clearTimeout(writeTimers[timerKey]);
@@ -509,14 +204,17 @@ function updateItemField(id, field, value) {
       setSyncStatus('error');
       showToast('Lỗi lưu dữ liệu lên Firebase.', 'error');
     }
-  }, 450);
+  }, 350);
 }
 
 async function saveItemEquivalence(id, eqKey, val) {
   if (!state.items[id]) return;
+  if (!isCloudConnected || !db || !fbUser) {
+    showToast('Chưa kết nối Firebase.', 'error');
+    return;
+  }
   state.items[id].eq[eqKey] = val;
   renderAll();
-  if (!isCloudConnected || !db || !fbUser) return;
   setSyncStatus('saving');
   try {
     await setDoc(getItemDoc(id), { eq: { [eqKey]: val } }, { merge: true });
@@ -524,14 +222,18 @@ async function saveItemEquivalence(id, eqKey, val) {
   } catch (err) {
     console.error('Error saving eq:', err);
     setSyncStatus('error');
+    showToast('Lỗi lưu đánh giá lên Firebase.', 'error');
   }
 }
 
 function updateExpert(roleKey, field, value) {
+  if (!isCloudConnected || !db || !fbUser) {
+    showToast('Chưa kết nối Firebase.', 'error');
+    return;
+  }
   if (!state.experts[roleKey]) state.experts[roleKey] = {};
   state.experts[roleKey][field] = value;
 
-  if (!isCloudConnected || !db || !fbUser) return;
   setSyncStatus('saving');
   const timerKey = `exp_${roleKey}_${field}`;
   clearTimeout(writeTimers[timerKey]);
@@ -542,8 +244,9 @@ function updateExpert(roleKey, field, value) {
     } catch (err) {
       console.error('Error saving expert:', err);
       setSyncStatus('error');
+      showToast('Lỗi lưu hồ sơ chuyên gia lên Firebase.', 'error');
     }
-  }, 450);
+  }, 350);
 }
 
 // ============================================================================
@@ -611,8 +314,8 @@ function renderAll() {
     return `
       <button onclick="setActiveTab('${t}')" class="px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap transition ${
         active
-          ? 'bg-navy-900 text-white shadow-sm'
-          : 'text-slate-600 hover:bg-slate-100 hover:text-navy-900'
+          ? 'bg-sky-500 text-white shadow-sm'
+          : 'text-sky-800 hover:bg-sky-50 hover:text-sky-950'
       }">
         ${TAB_META[t].label}
       </button>
@@ -623,23 +326,23 @@ function renderAll() {
   const isAdminView = effRole === 'coordinator';
   actionsEl.innerHTML = `
     ${isAdminView ? `
-      <button onclick="openSourceModal()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1 transition" title="Chỉnh sửa nội dung gốc">
-        <svg class="w-3.5 h-3.5 text-navy-900" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+      <button onclick="openSourceModal()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 flex items-center gap-1 transition" title="Chỉnh sửa nội dung gốc">
+        <svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
         <span class="hidden sm:inline">Bản gốc</span>
       </button>
     ` : ''}
-    <button onclick="openExportModal()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-medical-600/30 bg-medical-50 hover:bg-medical-100 text-medical-700 flex items-center gap-1 transition">
+    <button onclick="openExportModal()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 flex items-center gap-1 transition">
       <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
       <span>Xuất / Sao lưu</span>
     </button>
     ${(!cfg.blinded) ? `
-      <button onclick="printFullReport()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1 transition">
+      <button onclick="printFullReport()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 flex items-center gap-1 transition">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
         <span class="hidden sm:inline">In PDF</span>
       </button>
     ` : ''}
     ${isAdminView ? `
-      <button onclick="confirmAction('demo')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition">
+      <button onclick="confirmAction('demo')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 transition">
         Dữ liệu mẫu
       </button>
       <button onclick="confirmAction('reset')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition">
@@ -648,9 +351,13 @@ function renderAll() {
     ` : ''}
   `;
 
+  if (!cfg.tabs.includes(state.activeTab)) {
+    state.activeTab = cfg.defaultTab;
+  }
+
   const main = document.getElementById('app-content');
-  if (state.activeTab === 'overview') main.innerHTML = renderOverview();
-  else if (state.activeTab === 'accounts') main.innerHTML = renderAccounts();
+  if (state.activeTab === 'overview' && effRole === 'coordinator') main.innerHTML = renderOverview();
+  else if (state.activeTab === 'accounts' && effRole === 'coordinator') main.innerHTML = renderAccounts();
   else if (state.activeTab === 'forward') main.innerHTML = renderForward();
   else if (state.activeTab === 'synthesis') main.innerHTML = renderSynthesis();
   else if (state.activeTab === 'back') main.innerHTML = renderBack();
@@ -679,19 +386,19 @@ function renderOverview() {
 
   return `
     <div class="space-y-6">
-      <div class="bg-gradient-to-r from-navy-900 to-navy-800 rounded-2xl p-6 text-white shadow-sm">
+      <div class="bg-gradient-to-r from-sky-200 via-sky-100 to-blue-100 rounded-2xl p-6 text-sky-950 shadow-sm border border-sky-200">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div class="space-y-1.5">
-            <span class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full bg-medical-600/30 text-teal-200 border border-teal-400/30">
+            <span class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full bg-white/80 text-sky-800 border border-sky-300">
               Đồng bộ trực tuyến Firebase • Vai trò: ${ROLE_LABELS[effRole]}
             </span>
-            <h2 class="text-xl sm:text-2xl font-bold">Tổng quan Tiến độ Thích nghi Back-PAQ-10</h2>
-            <p class="text-sm text-slate-300 max-w-2xl">
-              Mọi bản dịch và đánh giá được lưu tức thì lên đám mây. Các thành viên chỉ cần đăng nhập bằng tài khoản được cấp để làm việc song song mà không cần gửi file thủ công.
+            <h2 class="text-xl sm:text-2xl font-bold text-sky-950">Tổng quan Tiến độ Thích nghi Back-PAQ-10</h2>
+            <p class="text-sm text-sky-800 max-w-2xl">
+              Mọi bản dịch và đánh giá được lưu trực tiếp lên Firebase. Các thành viên chỉ cần đăng nhập bằng tài khoản được cấp để làm việc song song.
             </p>
           </div>
           ${!cfg.blinded ? `
-            <button onclick="openPreviewModal()" class="shrink-0 px-4 py-2.5 rounded-xl bg-medical-600 hover:bg-medical-700 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2 self-start md:self-center">
+            <button onclick="openPreviewModal()" class="shrink-0 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2 self-start md:self-center">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.478 0-8.268-2.943-9.542-7z"/></svg>
               Xem trước Pre-final
             </button>
@@ -701,21 +408,21 @@ function renderOverview() {
 
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         ${stages.map(s => `
-          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
+          <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col justify-between gap-4">
             <div>
-              <span class="text-xs font-bold uppercase tracking-wider text-medical-600">${s.step}</span>
-              <h3 class="font-bold text-navy-900 mt-1">${s.title}</h3>
+              <span class="text-xs font-bold uppercase tracking-wider text-sky-600">${s.step}</span>
+              <h3 class="font-bold text-sky-950 mt-1">${s.title}</h3>
               <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">${s.desc}</p>
             </div>
-            <div class="space-y-2.5 pt-2 border-t border-slate-100">
+            <div class="space-y-2.5 pt-2 border-t border-sky-50">
               ${s.bars.map(b => `
                 <div>
                   <div class="flex justify-between text-xs font-medium mb-1">
                     <span class="text-slate-700">${b.label}</span>
-                    <span class="text-navy-900 font-semibold">${b.val}% (${b.cnt}/${p.total})</span>
+                    <span class="text-sky-900 font-semibold">${b.val}% (${b.cnt}/${p.total})</span>
                   </div>
-                  <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div class="h-full bg-medical-600 rounded-full transition-all duration-300" style="width: ${b.val}%"></div>
+                  <div class="w-full h-2 bg-sky-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-sky-500 rounded-full transition-all duration-300" style="width: ${b.val}%"></div>
                   </div>
                 </div>
               `).join('')}
@@ -724,47 +431,472 @@ function renderOverview() {
         `).join('')}
       </div>
 
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70">
-          <h3 class="font-bold text-base text-navy-900">Hồ sơ Chuyên gia Tham gia (Expert Profiles)</h3>
-          <p class="text-xs text-slate-500">Thông tin được đồng bộ trên Firebase và tự động điền vào Trang bìa Báo cáo PDF.</p>
+      <div class="bg-white rounded-2xl border border-sky-100 shadow-sm overflow-hidden">
+        <div class="px-6 py-4 border-b border-sky-100 bg-sky-50/70">
+          <h3 class="font-bold text-base text-sky-950">Hồ sơ Chuyên gia Tham gia (Expert Profiles)</h3>
+          <p class="text-xs text-sky-700">Thông tin được đồng bộ trên Firebase và tự động điền vào Trang bìa Báo cáo PDF.</p>
         </div>
-        <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div class="p-6 space-y-5">
           ${expertRoles.map(er => {
             const exp = state.experts[er.key] || {};
-            const canEdit = effRole === 'coordinator' || effRole === er.key || (effRole === 'expert' && er.key === 'chair');
             return `
-              <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/40 space-y-3">
-                <div class="flex items-center justify-between border-b border-slate-200 pb-2">
-                  <h4 class="font-semibold text-sm text-navy-900">${er.title}</h4>
-                  ${canEdit ? '<span class="text-[10px] font-semibold text-medical-700 bg-medical-50 px-2 py-0.5 rounded-full">Có thể sửa</span>' : ''}
+              <div class="p-4 rounded-xl border border-sky-100 bg-sky-50/30 space-y-3">
+                <div class="flex items-center justify-between border-b border-sky-100 pb-2">
+                  <h4 class="font-semibold text-sm text-sky-950">${er.title}</h4>
+                  <span class="text-[10px] font-semibold text-sky-700 bg-sky-100 px-2 py-0.5 rounded-full">Điều phối viên chỉnh sửa</span>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="space-y-2.5">
                   <div>
-                    <label class="block text-[11px] font-medium text-slate-500 mb-1">Họ và tên</label>
-                    <input type="text" ${canEdit ? '' : 'disabled'} value="${escapeHtml(exp.name || '')}" oninput="updateExpert('${er.key}', 'name', this.value)" placeholder="VD: Nguyễn Văn A" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500" />
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Họ và tên</label>
+                    <input type="text" value="${escapeHtml(exp.name || '')}" oninput="updateExpert('${er.key}', 'name', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-medium text-slate-500 mb-1">Học hàm / Học vị</label>
-                    <input type="text" ${canEdit ? '' : 'disabled'} value="${escapeHtml(exp.degree || '')}" oninput="updateExpert('${er.key}', 'degree', this.value)" placeholder="VD: TS.BS / ThS.VLTL" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500" />
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Học hàm / Học vị</label>
+                    <input type="text" value="${escapeHtml(exp.degree || '')}" oninput="updateExpert('${er.key}', 'degree', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-medium text-slate-500 mb-1">Chuyên ngành</label>
-                    <input type="text" ${canEdit ? '' : 'disabled'} value="${escapeHtml(exp.specialty || '')}" oninput="updateExpert('${er.key}', 'specialty', this.value)" placeholder="VD: Phục hồi chức năng" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500" />
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Chuyên ngành</label>
+                    <input type="text" value="${escapeHtml(exp.specialty || '')}" oninput="updateExpert('${er.key}', 'specialty', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-medium text-slate-500 mb-1">Ngày thực hiện</label>
-                    <input type="date" ${canEdit ? '' : 'disabled'} value="${escapeHtml(exp.date || '')}" oninput="updateExpert('${er.key}', 'date', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500" />
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Ngày thực hiện</label>
+                    <input type="date" value="${escapeHtml(exp.date || '')}" oninput="updateExpert('${er.key}', 'date', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
-                  <div class="sm:col-span-2">
-                    <label class="block text-[11px] font-medium text-slate-500 mb-1">Đơn vị công tác</label>
-                    <input type="text" ${canEdit ? '' : 'disabled'} value="${escapeHtml(exp.org || '')}" oninput="updateExpert('${er.key}', 'org', this.value)" placeholder="VD: Đại học Y Dược TP.HCM" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500" />
+                  <div>
+                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Đơn vị công tác</label>
+                    <input type="text" value="${escapeHtml(exp.org || '')}" oninput="updateExpert('${er.key}', 'org', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                 </div>
               </div>
             `;
           }).join('')}
         </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAccounts() {
+  return `
+    <div class="space-y-5">
+      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-sky-950">Quản lý Tài khoản Chuyên gia (Cấp quyền tự động)</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Tạo tài khoản Email & Mật khẩu gửi cho từng chuyên gia. Khi đăng nhập, hệ thống sẽ tự nhận dạng vai trò và khóa đúng quyền làm mù.</p>
+        </div>
+        <button onclick="openAccountModal()" class="px-4 py-2.5 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition flex items-center gap-1.5 self-start sm:self-center">
+          <span>+ Cấp tài khoản mới</span>
+        </button>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-sky-100 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-sky-50 border-b border-sky-100 text-[11px] uppercase tracking-wider text-sky-800">
+                <th class="px-4 py-3 font-semibold">Chuyên gia</th>
+                <th class="px-4 py-3 font-semibold">Vai trò (Tự nhận dạng)</th>
+                <th class="px-4 py-3 font-semibold">Email đăng nhập</th>
+                <th class="px-4 py-3 font-semibold">Xác thực</th>
+                <th class="px-4 py-3 font-semibold text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-sky-50 text-xs">
+              ${state.accounts.map(acc => `
+                <tr class="hover:bg-sky-50/50 transition">
+                  <td class="px-4 py-3">
+                    <div class="font-bold text-sky-950">${escapeHtml(acc.name)}</div>
+                    <div class="text-[11px] text-slate-500">${escapeHtml(acc.degree || '')} ${acc.org ? '• ' + escapeHtml(acc.org) : ''}</div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="inline-block px-2.5 py-1 rounded-lg font-semibold text-[11px] ${
+                      acc.role === 'coordinator' ? 'bg-sky-600 text-white' :
+                      (acc.role === 'bt1' || acc.role === 'bt2' || acc.role === 't1' || acc.role === 't2') ? 'bg-amber-100 text-amber-900' :
+                      'bg-sky-100 text-sky-800'
+                    }">
+                      ${ROLE_LABELS[acc.role] || acc.role}
+                    </span>
+                  </td>
+                  <td class="px-4 py-3 font-mono text-slate-700">${escapeHtml(acc.email)}</td>
+                  <td class="px-4 py-3 text-[11px] text-emerald-700 font-medium">Firebase Email/Password</td>
+                  <td class="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                    <button onclick="copyInviteInfo('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 font-semibold transition">
+                      Sao chép mời
+                    </button>
+                    <button onclick="openAccountModal('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition">
+                      Sửa
+                    </button>
+                    ${acc.email !== state.currentUser.email ? `
+                      <button onclick="confirmDeleteAccount('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold transition">
+                        Xóa
+                      </button>
+                    ` : ''}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderForward() {
+  const effRole = getEffectiveRole();
+  const isLockedT1 = effRole === 't1';
+  const isLockedT2 = effRole === 't2';
+  const activeT = isLockedT1 ? 't1' : (isLockedT2 ? 't2' : state.forwardSubTab);
+  const noteField = activeT === 't1' ? 't1Note' : 't2Note';
+  const p = calcProgress();
+  const filteredIds = getFilteredItemIds(activeT);
+
+  return `
+    <div class="space-y-5">
+      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-lg font-bold text-sky-950">Giai đoạn I: Dịch xuôi (${activeT.toUpperCase()})</h2>
+            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+              Tiến độ: ${p.counts[activeT]}/${p.total} (${p[activeT]}%)
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">
+            ${activeT === 't1'
+              ? 'Bản T1 (Informed): Dịch giả có chuyên môn y tế, nắm rõ khái niệm lâm sàng của thang đo.'
+              : 'Bản T2 (Uninformed): Dịch giả không có chuyên môn y tế, phản ánh ngôn ngữ đời thường tự nhiên.'}
+          </p>
+        </div>
+        ${(!isLockedT1 && !isLockedT2) ? `
+          <div class="flex items-center gap-2">
+            <button onclick="switchForwardSubTab('t1')" class="px-4 py-2 text-xs font-semibold rounded-xl transition ${activeT === 't1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T1 (Informed)</button>
+            <button onclick="switchForwardSubTab('t2')" class="px-4 py-2 text-xs font-semibold rounded-xl transition ${activeT === 't2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T2 (Uninformed)</button>
+          </div>
+        ` : ''}
+      </div>
+
+      ${renderFilterBar(activeT)}
+
+      <div class="space-y-4">
+        ${filteredIds.length === 0 ? `<div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>` : ''}
+        ${filteredIds.map(id => {
+          const item = state.items[id];
+          return `
+            <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-3.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+                  <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
+                </div>
+                ${(item[activeT] || '').trim() ? '<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch</span>' : '<span class="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch</span>'}
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1">Bản gốc Tiếng Anh (Source EN)</div>
+                <div class="text-sm font-semibold text-sky-950">${escapeHtml(item.source)}</div>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-sky-950 mb-1">Bản dịch Tiếng Việt (${activeT.toUpperCase()})</label>
+                  <textarea rows="2" data-bind-item="${item.id}:${activeT}" oninput="updateItemField('${item.id}', '${activeT}', this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none bg-white">${escapeHtml(item[activeT] || '')}</textarea>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú / Khó khăn khi dịch</label>
+                  <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none bg-sky-50/30">${escapeHtml(item[noteField] || '')}</textarea>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderSynthesis() {
+  const p = calcProgress();
+  const filteredIds = getFilteredItemIds('t12');
+
+  return `
+    <div class="space-y-5">
+      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 class="text-lg font-bold text-sky-950">Giai đoạn II: Tổng hợp Bản dịch (Synthesis T-12)</h2>
+          <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+            Tiến độ T-12: ${p.counts.t12}/${p.total} (${p.t12}%)
+          </span>
+        </div>
+        <p class="text-xs text-slate-500 mt-1">Đối chiếu bản gốc, T1 và T2 (cập nhật thời gian thực từ Firebase) để thống nhất bản dịch chung T-12.</p>
+        ${(p.t1 < 100 || p.t2 < 100) ? `
+          <div class="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
+            <svg class="w-4 h-4 shrink-0 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+            <span><strong>Tiến độ dịch xuôi:</strong> T1 đạt ${p.t1}% (${p.counts.t1}/${p.total}) • T2 đạt ${p.t2}% (${p.counts.t2}/${p.total}).</span>
+          </div>
+        ` : ''}
+      </div>
+
+      ${renderFilterBar('t12')}
+
+      <div class="space-y-4">
+        ${filteredIds.map(id => {
+          const item = state.items[id];
+          return `
+            <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+                  <span class="text-sm font-semibold text-sky-950">${escapeHtml(item.source)}</span>
+                </div>
+              </div>
+
+              <div class="space-y-3">
+                <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-bold text-sky-900">Bản T1 (Informed)</span>
+                    <button onclick="copyToField('${item.id}', 't1', 't12')" class="text-[11px] font-semibold text-sky-700 hover:underline">Chép sang T-12 →</button>
+                  </div>
+                  <p class="text-sm text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Chưa có dữ liệu T1</em>'}</p>
+                  ${item.t1Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-100"><strong>Ghi chú T1:</strong> ${escapeHtml(item.t1Note)}</p>` : ''}
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-bold text-blue-900">Bản T2 (Uninformed)</span>
+                    <button onclick="copyToField('${item.id}', 't2', 't12')" class="text-[11px] font-semibold text-blue-700 hover:underline">Chép sang T-12 →</button>
+                  </div>
+                  <p class="text-sm text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Chưa có dữ liệu T2</em>'}</p>
+                  ${item.t2Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-blue-100"><strong>Ghi chú T2:</strong> ${escapeHtml(item.t2Note)}</p>` : ''}
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-sky-950 mb-1">Bản tổng hợp thống nhất (T-12)</label>
+                  <textarea rows="2" data-bind-item="${item.id}:t12" oninput="updateItemField('${item.id}', 't12', this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">${escapeHtml(item.t12 || '')}</textarea>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Biên bản giải quyết khác biệt</label>
+                  <textarea rows="2" data-bind-item="${item.id}:t12Note" oninput="updateItemField('${item.id}', 't12Note', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item.t12Note || '')}</textarea>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderBack() {
+  const effRole = getEffectiveRole();
+  const isLockedBT1 = effRole === 'bt1';
+  const isLockedBT2 = effRole === 'bt2';
+  const activeBT = isLockedBT1 ? 'bt1' : (isLockedBT2 ? 'bt2' : state.backSubTab);
+  const noteField = activeBT === 'bt1' ? 'bt1Note' : 'bt2Note';
+  const p = calcProgress();
+  const filteredIds = getFilteredItemIds(activeBT);
+
+  return `
+    <div class="space-y-5">
+      <div class="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex items-start gap-3">
+        <svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+        </svg>
+        <div class="text-xs text-amber-900">
+          <strong class="font-bold">CHẾ ĐỘ LÀM MÙ NGHIÊM NGẶT (BLINDED BACK-TRANSLATION):</strong> Theo chuẩn Beaton et al. (2000), Bản gốc Tiếng Anh, T1, T2 và bản dịch ngược còn lại đã được <strong>ẩn hoàn toàn</strong>. Dịch giả chỉ dựa duy nhất vào bản Tiếng Việt <strong>T-12</strong> để dịch ngược sang Tiếng Anh.
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-lg font-bold text-sky-950">Giai đoạn III: Dịch ngược (${activeBT.toUpperCase()})</h2>
+            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+              Tiến độ: ${p.counts[activeBT]}/${p.total} (${p[activeBT]}%)
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">Dịch ngược từ bản Tiếng Việt T-12 sang Tiếng Anh để kiểm tra tính nhất quán về nội dung.</p>
+        </div>
+        ${(!isLockedBT1 && !isLockedBT2) ? `
+          <div class="flex items-center gap-2">
+            <button onclick="switchBackSubTab('bt1')" class="px-4 py-2 text-xs font-semibold rounded-xl transition ${activeBT === 'bt1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT1</button>
+            <button onclick="switchBackSubTab('bt2')" class="px-4 py-2 text-xs font-semibold rounded-xl transition ${activeBT === 'bt2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT2</button>
+          </div>
+        ` : ''}
+      </div>
+
+      ${renderFilterBar(activeBT)}
+
+      <div class="space-y-4">
+        ${filteredIds.map(id => {
+          const item = state.items[id];
+          return `
+            <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-3.5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+                  <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
+                </div>
+                ${(item[activeBT] || '').trim() ? '<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch ngược</span>' : '<span class="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch ngược</span>'}
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1">Bản Tiếng Việt cần dịch ngược (T-12)</div>
+                <div class="text-sm font-semibold text-sky-950">
+                  ${item.t12 ? escapeHtml(item.t12) : '<span class="text-rose-600 italic font-normal">Chưa có nội dung bản tổng hợp T-12. Vui lòng chờ Giai đoạn II hoàn tất.</span>'}
+                </div>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-sky-950 mb-1">Bản dịch ngược Tiếng Anh (${activeBT.toUpperCase()} — English)</label>
+                  <textarea rows="2" data-bind-item="${item.id}:${activeBT}" oninput="updateItemField('${item.id}', '${activeBT}', this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">${escapeHtml(item[activeBT] || '')}</textarea>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú về từ ngữ chưa rõ nghĩa trong T-12</label>
+                  <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item[noteField] || '')}</textarea>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderExpert() {
+  const p = calcProgress();
+  const filteredIds = getFilteredItemIds('preFinal');
+  const eqLabels = [
+    { key: 'semantic', label: 'Ngữ nghĩa (Semantic)' },
+    { key: 'idiomatic', label: 'Thành ngữ (Idiomatic)' },
+    { key: 'experiential', label: 'Kinh nghiệm (Experiential)' },
+    { key: 'conceptual', label: 'Khái niệm (Conceptual)' }
+  ];
+
+  return `
+    <div class="space-y-5">
+      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-lg font-bold text-sky-950">Giai đoạn IV: Hội đồng Chuyên gia</h2>
+            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+              Tiến độ Pre-final: ${p.counts.preFinal}/${p.total} (${p.preFinal}%)
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">Đối chiếu toàn diện 6 phiên bản, đánh giá 4 tiêu chí tương đương của Beaton và chốt bản Tiền chính thức.</p>
+        </div>
+        <button onclick="openPreviewModal()" class="px-4 py-2.5 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition flex items-center gap-2 self-start md:self-center">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.478 0-8.268-2.943-9.542-7z"/></svg>
+          Xem trước Pre-final
+        </button>
+      </div>
+
+      ${renderFilterBar('preFinal')}
+
+      <div class="space-y-5">
+        ${filteredIds.map(id => {
+          const item = state.items[id];
+          return `
+            <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+                  <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
+                </div>
+                <button onclick="copyToField('${item.id}', 't12', 'preFinal')" class="text-xs font-semibold text-sky-700 hover:underline">Chép T-12 sang Tiền chính thức →</button>
+              </div>
+
+              <div class="space-y-2 text-xs">
+                <div class="p-3 rounded-xl bg-sky-50/80 border border-sky-200">
+                  <div class="font-bold text-sky-800 mb-0.5">1. Bản gốc (EN)</div>
+                  <div class="text-sky-950 font-medium">${escapeHtml(item.source)}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
+                  <div class="font-bold text-blue-800 mb-0.5">2. Dịch xuôi T1 (VI)</div>
+                  <div class="text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Trống</em>'}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
+                  <div class="font-bold text-blue-800 mb-0.5">3. Dịch xuôi T2 (VI)</div>
+                  <div class="text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Trống</em>'}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-sky-100/60 border border-sky-200">
+                  <div class="font-bold text-sky-900 mb-0.5">4. Tổng hợp T-12 (VI)</div>
+                  <div class="text-slate-900 font-medium">${item.t12 ? escapeHtml(item.t12) : '<em class="text-slate-400">Trống</em>'}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
+                  <div class="font-bold text-amber-900 mb-0.5">5. Dịch ngược BT1 (EN)</div>
+                  <div class="text-slate-800">${item.bt1 ? escapeHtml(item.bt1) : '<em class="text-slate-400">Trống</em>'}</div>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
+                  <div class="font-bold text-amber-900 mb-0.5">6. Dịch ngược BT2 (EN)</div>
+                  <div class="text-slate-800">${item.bt2 ? escapeHtml(item.bt2) : '<em class="text-slate-400">Trống</em>'}</div>
+                </div>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-sky-50/50 border border-sky-100">
+                <div class="text-xs font-bold text-sky-950 mb-2">Đánh giá 4 tiêu chí tương đương (Nhấn để đổi trạng thái)</div>
+                <div class="flex flex-wrap gap-2">
+                  ${eqLabels.map(eq => {
+                    const val = item.eq[eq.key] || 'pending';
+                    const styles = {
+                      pending: 'bg-white border-sky-200 text-slate-600',
+                      pass:    'bg-emerald-100 border-emerald-400 text-emerald-800',
+                      revise:  'bg-rose-100 border-rose-400 text-rose-800'
+                    };
+                    const icons = { pending: '○', pass: '✓ Đạt:', revise: '✕ Sửa:' };
+                    return `
+                      <button onclick="cycleEquivalence('${item.id}', '${eq.key}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${styles[val]}">
+                        ${icons[val]} ${eq.label}
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-sky-950 mb-1">Bản Tiền chính thức (Pre-final Version — Tiếng Việt)</label>
+                  <textarea rows="2" data-bind-item="${item.id}:preFinal" oninput="updateItemField('${item.id}', 'preFinal', this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-300 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/20">${escapeHtml(item.preFinal || '')}</textarea>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Quyết định / Ghi chú Hội đồng</label>
+                  <textarea rows="2" data-bind-item="${item.id}:expertNote" oninput="updateItemField('${item.id}', 'expertNote', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item.expertNote || '')}</textarea>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderFilterBar(targetField) {
+  const filters = [
+    { key: 'ALL', label: 'Tất cả (25)' },
+    { key: 'A', label: 'Hướng dẫn (5)' },
+    { key: 'B', label: 'Thang đo (5)' },
+    { key: 'C', label: '10 Câu hỏi & Phần (14)' },
+    { key: 'UNFINISHED', label: 'Chưa hoàn thành' }
+  ];
+  return `
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div class="flex flex-wrap items-center gap-1.5">
+        ${filters.map(f => `
+          <button onclick="setFilter('${f.key}')" class="px-3 py-1.5 text-xs font-medium rounded-lg transition ${
+            state.filterGroup === f.key
+              ? 'bg-sky-500 text-white shadow-sm'
+              : 'bg-white border border-sky-200 text-sky-800 hover:bg-sky-50'
+          }">
+            ${f.label}
+          </button>
+        `).join('')}
+      </div>
+      <div class="relative w-full sm:w-64">
+        <input type="text" aria-label="Tìm kiếm" value="${escapeHtml(state.searchQuery)}" oninput="setSearchQuery(this.value)" class="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-sky-200 bg-white focus:ring-2 focus:ring-sky-400 outline-none" />
+        <svg class="w-3.5 h-3.5 text-sky-400 absolute left-2.5 top-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
       </div>
     </div>
   `;
@@ -1358,19 +1490,19 @@ function confirmDeleteAccount(accId) {
   document.getElementById('confirm-title').textContent = 'Xóa tài khoản chuyên gia';
   document.getElementById('confirm-message').textContent = `Bạn có chắc muốn thu hồi tài khoản "${acc.name}" (${acc.email})?`;
   document.getElementById('confirm-ok-btn').onclick = async () => {
-    if (isCloudConnected && db) {
-      try {
-        await deleteDoc(getAccountDoc(accId));
-      } catch (err) {
-        showToast('Lỗi khi xóa tài khoản.', 'error');
-        return;
-      }
-    } else {
-      state.accounts = state.accounts.filter(a => a.id !== accId);
+    if (!isCloudConnected || !db || !fbUser) {
+      showToast('Chưa kết nối Firebase.', 'error');
+      return;
+    }
+    try {
+      await deleteDoc(getAccountDoc(accId));
+    } catch (err) {
+      showToast('Lỗi khi xóa tài khoản trên Firebase.', 'error');
+      return;
     }
     closeModal('confirm-modal');
     renderAll();
-    showToast('Đã xóa tài khoản khỏi hệ thống.', 'info');
+    showToast('Đã xóa tài khoản khỏi Firebase.', 'info');
   };
   openModal('confirm-modal');
 }
@@ -1793,9 +1925,9 @@ function escapeAttr(str) {
 function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
   const colors = {
-    success: 'bg-emerald-700 text-white',
-    error: 'bg-rose-700 text-white',
-    info: 'bg-navy-900 text-white'
+    success: 'bg-emerald-600 text-white',
+    error: 'bg-rose-600 text-white',
+    info: 'bg-sky-600 text-white'
   };
   const toast = document.createElement('div');
   toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium transition-all duration-300 ${colors[type] || colors.info}`;
