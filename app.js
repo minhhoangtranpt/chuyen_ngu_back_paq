@@ -143,6 +143,7 @@ const state = {
   backSubTab: 'bt1',
   filterGroup: 'ALL',
   searchQuery: '',
+  currentItemIndex: 0,
   accounts: [],
   experts: {
     t1: { name: '', degree: '', specialty: '', org: '', date: '' },
@@ -341,6 +342,7 @@ async function resolveAccountAndEnterWorkspace(user) {
   if (cfg.forceBack) state.backSubTab = cfg.forceBack;
   state.filterGroup = 'ALL';
   state.searchQuery = '';
+  state.currentItemIndex = 0;
 
   startRealtimeListeners();
   showWorkspace();
@@ -602,6 +604,7 @@ function setActiveTab(tab) {
   state.activeTab = tab;
   state.filterGroup = 'ALL';
   state.searchQuery = '';
+  state.currentItemIndex = 0;
   renderAll();
 }
 
@@ -875,6 +878,9 @@ function renderForward() {
   const noteField = activeT === 't1' ? 't1Note' : 't2Note';
   const p = calcProgress();
   const filteredIds = getFilteredItemIds(activeT);
+  const safeIndex = clampItemIndex(filteredIds.length);
+  const currentId = filteredIds[safeIndex];
+  const item = currentId ? state.items[currentId] : null;
 
   return `
     <div class="space-y-5">
@@ -902,39 +908,41 @@ function renderForward() {
 
       ${renderFilterBar(activeT)}
 
-      <div class="space-y-4">
-        ${filteredIds.length === 0 ? `<div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>` : ''}
-        ${filteredIds.map(id => {
-          const item = state.items[id];
-          return `
-            <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-3.5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
-                  <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
-                </div>
-                ${(item[activeT] || '').trim() ? '<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch</span>' : '<span class="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch</span>'}
-              </div>
+      ${!item ? `
+        <div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
+      ` : `
+        ${renderItemStepperBar(filteredIds, safeIndex, activeT)}
 
-              <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1">Bản gốc Tiếng Anh (Source EN)</div>
-                <div class="text-sm font-semibold text-sky-950">${escapeHtml(item.source)}</div>
-              </div>
-
-              <div class="space-y-3">
-                <div>
-                  <label class="block text-xs font-semibold text-sky-950 mb-1">Bản dịch Tiếng Việt (${activeT.toUpperCase()})</label>
-                  <textarea rows="2" data-bind-item="${item.id}:${activeT}" oninput="updateItemField('${item.id}', '${activeT}', this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none bg-white">${escapeHtml(item[activeT] || '')}</textarea>
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú / Khó khăn khi dịch</label>
-                  <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none bg-sky-50/30">${escapeHtml(item[noteField] || '')}</textarea>
-                </div>
-              </div>
+        <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+              <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
             </div>
-          `;
-        }).join('')}
-      </div>
+            ${(item[activeT] || '').trim() ? '<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch</span>' : '<span class="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch</span>'}
+          </div>
+
+          <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt bên phải cùng 1 hàng -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+            <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh (Source EN)</div>
+              <div class="text-sm font-semibold text-sky-950 leading-relaxed flex-1">${escapeHtml(item.source)}</div>
+            </div>
+            <div class="flex flex-col">
+              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản dịch Tiếng Việt (${activeT.toUpperCase()})</label>
+              <textarea rows="3" data-bind-item="${item.id}:${activeT}" oninput="updateItemField('${item.id}', '${activeT}', this.value)" class="w-full flex-1 px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none bg-white">${escapeHtml(item[activeT] || '')}</textarea>
+            </div>
+          </div>
+
+          <!-- Ghi chú ở phía dưới -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú / Khó khăn khi dịch</label>
+            <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none bg-sky-50/30">${escapeHtml(item[noteField] || '')}</textarea>
+          </div>
+        </div>
+
+        ${renderPrevNextFooter(filteredIds.length, safeIndex)}
+      `}
     </div>
   `;
 }
@@ -942,6 +950,9 @@ function renderForward() {
 function renderSynthesis() {
   const p = calcProgress();
   const filteredIds = getFilteredItemIds('t12');
+  const safeIndex = clampItemIndex(filteredIds.length);
+  const currentId = filteredIds[safeIndex];
+  const item = currentId ? state.items[currentId] : null;
 
   return `
     <div class="space-y-5">
@@ -963,51 +974,62 @@ function renderSynthesis() {
 
       ${renderFilterBar('t12')}
 
-      <div class="space-y-4">
-        ${filteredIds.map(id => {
-          const item = state.items[id];
-          return `
-            <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
-                <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
-                  <span class="text-sm font-semibold text-sky-950">${escapeHtml(item.source)}</span>
-                </div>
-              </div>
+      ${!item ? `
+        <div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
+      ` : `
+        ${renderItemStepperBar(filteredIds, safeIndex, 't12')}
 
-              <div class="space-y-3">
-                <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
-                  <div class="flex items-center justify-between mb-1">
-                    <span class="text-xs font-bold text-sky-900">Bản T1 (Informed)</span>
-                    <button onclick="copyToField('${item.id}', 't1', 't12')" class="text-[11px] font-semibold text-sky-700 hover:underline">Chép sang T-12 →</button>
-                  </div>
-                  <p class="text-sm text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Chưa có dữ liệu T1</em>'}</p>
-                  ${item.t1Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-100"><strong>Ghi chú T1:</strong> ${escapeHtml(item.t1Note)}</p>` : ''}
-                </div>
-
-                <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
-                  <div class="flex items-center justify-between mb-1">
-                    <span class="text-xs font-bold text-blue-900">Bản T2 (Uninformed)</span>
-                    <button onclick="copyToField('${item.id}', 't2', 't12')" class="text-[11px] font-semibold text-blue-700 hover:underline">Chép sang T-12 →</button>
-                  </div>
-                  <p class="text-sm text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Chưa có dữ liệu T2</em>'}</p>
-                  ${item.t2Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-blue-100"><strong>Ghi chú T2:</strong> ${escapeHtml(item.t2Note)}</p>` : ''}
-                </div>
-
-                <div>
-                  <label class="block text-xs font-semibold text-sky-950 mb-1">Bản tổng hợp thống nhất (T-12)</label>
-                  <textarea rows="2" data-bind-item="${item.id}:t12" oninput="updateItemField('${item.id}', 't12', this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">${escapeHtml(item.t12 || '')}</textarea>
-                </div>
-
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Biên bản giải quyết khác biệt</label>
-                  <textarea rows="2" data-bind-item="${item.id}:t12Note" oninput="updateItemField('${item.id}', 't12Note', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item.t12Note || '')}</textarea>
-                </div>
-              </div>
+        <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+              <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
             </div>
-          `;
-        }).join('')}
-      </div>
+            ${(item.t12 || '').trim() ? '<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã tổng hợp</span>' : '<span class="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa tổng hợp</span>'}
+          </div>
+
+          <!-- Đối chiếu T1 và T2 -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-xs font-bold text-sky-900">Bản T1 (Informed)</span>
+                <button onclick="copyToField('${item.id}', 't1', 't12')" class="text-[11px] font-semibold text-sky-700 hover:underline">Chép sang T-12 →</button>
+              </div>
+              <p class="text-sm text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Chưa có dữ liệu T1</em>'}</p>
+              ${item.t1Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-100"><strong>Ghi chú T1:</strong> ${escapeHtml(item.t1Note)}</p>` : ''}
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-xs font-bold text-blue-900">Bản T2 (Uninformed)</span>
+                <button onclick="copyToField('${item.id}', 't2', 't12')" class="text-[11px] font-semibold text-blue-700 hover:underline">Chép sang T-12 →</button>
+              </div>
+              <p class="text-sm text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Chưa có dữ liệu T2</em>'}</p>
+              ${item.t2Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-blue-100"><strong>Ghi chú T2:</strong> ${escapeHtml(item.t2Note)}</p>` : ''}
+            </div>
+          </div>
+
+          <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt T-12 bên phải cùng 1 hàng -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+            <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh (Source EN)</div>
+              <div class="text-sm font-semibold text-sky-950 leading-relaxed flex-1">${escapeHtml(item.source)}</div>
+            </div>
+            <div class="flex flex-col">
+              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản tổng hợp thống nhất Tiếng Việt (T-12)</label>
+              <textarea rows="3" data-bind-item="${item.id}:t12" oninput="updateItemField('${item.id}', 't12', this.value)" class="w-full flex-1 px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">${escapeHtml(item.t12 || '')}</textarea>
+            </div>
+          </div>
+
+          <!-- Ghi chú ở phía dưới -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Biên bản giải quyết khác biệt</label>
+            <textarea rows="2" data-bind-item="${item.id}:t12Note" oninput="updateItemField('${item.id}', 't12Note', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item.t12Note || '')}</textarea>
+          </div>
+        </div>
+
+        ${renderPrevNextFooter(filteredIds.length, safeIndex)}
+      `}
     </div>
   `;
 }
@@ -1020,6 +1042,9 @@ function renderBack() {
   const noteField = activeBT === 'bt1' ? 'bt1Note' : 'bt2Note';
   const p = calcProgress();
   const filteredIds = getFilteredItemIds(activeBT);
+  const safeIndex = clampItemIndex(filteredIds.length);
+  const currentId = filteredIds[safeIndex];
+  const item = currentId ? state.items[currentId] : null;
 
   return `
     <div class="space-y-5">
@@ -1052,40 +1077,43 @@ function renderBack() {
 
       ${renderFilterBar(activeBT)}
 
-      <div class="space-y-4">
-        ${filteredIds.map(id => {
-          const item = state.items[id];
-          return `
-            <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-3.5">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
-                  <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
-                </div>
-                ${(item[activeBT] || '').trim() ? '<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch ngược</span>' : '<span class="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch ngược</span>'}
-              </div>
+      ${!item ? `
+        <div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
+      ` : `
+        ${renderItemStepperBar(filteredIds, safeIndex, activeBT)}
 
-              <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1">Bản Tiếng Việt cần dịch ngược (T-12)</div>
-                <div class="text-sm font-semibold text-sky-950">
-                  ${item.t12 ? escapeHtml(item.t12) : '<span class="text-rose-600 italic font-normal">Chưa có nội dung bản tổng hợp T-12. Vui lòng chờ Giai đoạn II hoàn tất.</span>'}
-                </div>
-              </div>
+        <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+              <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
+            </div>
+            ${(item[activeBT] || '').trim() ? '<span class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch ngược</span>' : '<span class="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch ngược</span>'}
+          </div>
 
-              <div class="space-y-3">
-                <div>
-                  <label class="block text-xs font-semibold text-sky-950 mb-1">Bản dịch ngược Tiếng Anh (${activeBT.toUpperCase()} — English)</label>
-                  <textarea rows="2" data-bind-item="${item.id}:${activeBT}" oninput="updateItemField('${item.id}', '${activeBT}', this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">${escapeHtml(item[activeBT] || '')}</textarea>
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú về từ ngữ chưa rõ nghĩa trong T-12</label>
-                  <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item[noteField] || '')}</textarea>
-                </div>
+          <!-- Ô Tiếng Anh bên trái (Dịch ngược), Ô Tiếng Việt bên phải (T-12) cùng 1 hàng -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+            <div class="flex flex-col">
+              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản dịch ngược Tiếng Anh (${activeBT.toUpperCase()} — English)</label>
+              <textarea rows="3" data-bind-item="${item.id}:${activeBT}" oninput="updateItemField('${item.id}', '${activeBT}', this.value)" class="w-full flex-1 px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">${escapeHtml(item[activeBT] || '')}</textarea>
+            </div>
+            <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản Tiếng Việt cần dịch ngược (T-12)</div>
+              <div class="text-sm font-semibold text-sky-950 leading-relaxed flex-1">
+                ${item.t12 ? escapeHtml(item.t12) : '<span class="text-rose-600 italic font-normal">Chưa có nội dung bản tổng hợp T-12. Vui lòng chờ Giai đoạn II hoàn tất.</span>'}
               </div>
             </div>
-          `;
-        }).join('')}
-      </div>
+          </div>
+
+          <!-- Ghi chú ở phía dưới -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú về từ ngữ chưa rõ nghĩa trong T-12</label>
+            <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item[noteField] || '')}</textarea>
+          </div>
+        </div>
+
+        ${renderPrevNextFooter(filteredIds.length, safeIndex)}
+      `}
     </div>
   `;
 }
@@ -1093,6 +1121,9 @@ function renderBack() {
 function renderExpert() {
   const p = calcProgress();
   const filteredIds = getFilteredItemIds('preFinal');
+  const safeIndex = clampItemIndex(filteredIds.length);
+  const currentId = filteredIds[safeIndex];
+  const item = currentId ? state.items[currentId] : null;
   const eqLabels = [
     { key: 'semantic', label: 'Ngữ nghĩa (Semantic)' },
     { key: 'idiomatic', label: 'Thành ngữ (Idiomatic)' },
@@ -1120,82 +1151,171 @@ function renderExpert() {
 
       ${renderFilterBar('preFinal')}
 
-      <div class="space-y-5">
-        ${filteredIds.map(id => {
-          const item = state.items[id];
-          return `
-            <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
-                <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
-                  <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
-                </div>
-                <button onclick="copyToField('${item.id}', 't12', 'preFinal')" class="text-xs font-semibold text-sky-700 hover:underline">Chép T-12 sang Tiền chính thức →</button>
-              </div>
+      ${!item ? `
+        <div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
+      ` : `
+        ${renderItemStepperBar(filteredIds, safeIndex, 'preFinal')}
 
-              <div class="space-y-2 text-xs">
-                <div class="p-3 rounded-xl bg-sky-50/80 border border-sky-200">
-                  <div class="font-bold text-sky-800 mb-0.5">1. Bản gốc (EN)</div>
-                  <div class="text-sky-950 font-medium">${escapeHtml(item.source)}</div>
-                </div>
-                <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
-                  <div class="font-bold text-blue-800 mb-0.5">2. Dịch xuôi T1 (VI)</div>
-                  <div class="text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Trống</em>'}</div>
-                </div>
-                <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
-                  <div class="font-bold text-blue-800 mb-0.5">3. Dịch xuôi T2 (VI)</div>
-                  <div class="text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Trống</em>'}</div>
-                </div>
-                <div class="p-3 rounded-xl bg-sky-100/60 border border-sky-200">
-                  <div class="font-bold text-sky-900 mb-0.5">4. Tổng hợp T-12 (VI)</div>
-                  <div class="text-slate-900 font-medium">${item.t12 ? escapeHtml(item.t12) : '<em class="text-slate-400">Trống</em>'}</div>
-                </div>
-                <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
-                  <div class="font-bold text-amber-900 mb-0.5">5. Dịch ngược BT1 (EN)</div>
-                  <div class="text-slate-800">${item.bt1 ? escapeHtml(item.bt1) : '<em class="text-slate-400">Trống</em>'}</div>
-                </div>
-                <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
-                  <div class="font-bold text-amber-900 mb-0.5">6. Dịch ngược BT2 (EN)</div>
-                  <div class="text-slate-800">${item.bt2 ? escapeHtml(item.bt2) : '<em class="text-slate-400">Trống</em>'}</div>
-                </div>
-              </div>
-
-              <div class="p-3.5 rounded-xl bg-sky-50/50 border border-sky-100">
-                <div class="text-xs font-bold text-sky-950 mb-2">Đánh giá 4 tiêu chí tương đương (Nhấn để đổi trạng thái)</div>
-                <div class="flex flex-wrap gap-2">
-                  ${eqLabels.map(eq => {
-                    const val = item.eq[eq.key] || 'pending';
-                    const styles = {
-                      pending: 'bg-white border-sky-200 text-slate-600',
-                      pass:    'bg-emerald-100 border-emerald-400 text-emerald-800',
-                      revise:  'bg-rose-100 border-rose-400 text-rose-800'
-                    };
-                    const icons = { pending: '○', pass: '✓ Đạt:', revise: '✕ Sửa:' };
-                    return `
-                      <button onclick="cycleEquivalence('${item.id}', '${eq.key}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${styles[val]}">
-                        ${icons[val]} ${eq.label}
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
-
-              <div class="space-y-3">
-                <div>
-                  <label class="block text-xs font-semibold text-sky-950 mb-1">Bản Tiền chính thức (Pre-final Version — Tiếng Việt)</label>
-                  <textarea rows="2" data-bind-item="${item.id}:preFinal" oninput="updateItemField('${item.id}', 'preFinal', this.value)" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-300 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/20">${escapeHtml(item.preFinal || '')}</textarea>
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Quyết định / Ghi chú Hội đồng</label>
-                  <textarea rows="2" data-bind-item="${item.id}:expertNote" oninput="updateItemField('${item.id}', 'expertNote', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item.expertNote || '')}</textarea>
-                </div>
-              </div>
+        <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+              <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
             </div>
+            <button onclick="copyToField('${item.id}', 't12', 'preFinal')" class="text-xs font-semibold text-sky-700 hover:underline">Chép T-12 sang Tiền chính thức →</button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
+              <div class="font-bold text-blue-800 mb-0.5">Dịch xuôi T1 (VI)</div>
+              <div class="text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Trống</em>'}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
+              <div class="font-bold text-blue-800 mb-0.5">Dịch xuôi T2 (VI)</div>
+              <div class="text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Trống</em>'}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
+              <div class="font-bold text-amber-900 mb-0.5">Dịch ngược BT1 (EN)</div>
+              <div class="text-slate-800">${item.bt1 ? escapeHtml(item.bt1) : '<em class="text-slate-400">Trống</em>'}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
+              <div class="font-bold text-amber-900 mb-0.5">Dịch ngược BT2 (EN)</div>
+              <div class="text-slate-800">${item.bt2 ? escapeHtml(item.bt2) : '<em class="text-slate-400">Trống</em>'}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-sky-100/60 border border-sky-200 md:col-span-2">
+              <div class="font-bold text-sky-900 mb-0.5">Tổng hợp T-12 (VI)</div>
+              <div class="text-slate-900 font-medium">${item.t12 ? escapeHtml(item.t12) : '<em class="text-slate-400">Trống</em>'}</div>
+            </div>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-sky-50/50 border border-sky-100">
+            <div class="text-xs font-bold text-sky-950 mb-2">Đánh giá 4 tiêu chí tương đương (Nhấn để đổi trạng thái)</div>
+            <div class="flex flex-wrap gap-2">
+              ${eqLabels.map(eq => {
+                const val = item.eq[eq.key] || 'pending';
+                const styles = {
+                  pending: 'bg-white border-sky-200 text-slate-600',
+                  pass:    'bg-emerald-100 border-emerald-400 text-emerald-800',
+                  revise:  'bg-rose-100 border-rose-400 text-rose-800'
+                };
+                const icons = { pending: '○', pass: '✓ Đạt:', revise: '✕ Sửa:' };
+                return `
+                  <button onclick="cycleEquivalence('${item.id}', '${eq.key}')" class="px-3 py-1.5 text-xs font-semibold rounded-lg border transition ${styles[val]}">
+                    ${icons[val]} ${eq.label}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt Tiền chính thức bên phải cùng 1 hàng -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+            <div class="p-3.5 rounded-xl bg-sky-50/80 border border-sky-200 flex flex-col">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh (Source EN)</div>
+              <div class="text-sm font-semibold text-sky-950 leading-relaxed flex-1">${escapeHtml(item.source)}</div>
+            </div>
+            <div class="flex flex-col">
+              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản Tiền chính thức (Pre-final — Tiếng Việt)</label>
+              <textarea rows="3" data-bind-item="${item.id}:preFinal" oninput="updateItemField('${item.id}', 'preFinal', this.value)" class="w-full flex-1 px-3 py-2 text-sm rounded-xl border border-sky-300 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/20">${escapeHtml(item.preFinal || '')}</textarea>
+            </div>
+          </div>
+
+          <!-- Ghi chú ở phía dưới -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Quyết định / Ghi chú Hội đồng</label>
+            <textarea rows="2" data-bind-item="${item.id}:expertNote" oninput="updateItemField('${item.id}', 'expertNote', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item.expertNote || '')}</textarea>
+          </div>
+        </div>
+
+        ${renderPrevNextFooter(filteredIds.length, safeIndex)}
+      `}
+    </div>
+  `;
+}
+
+// ============================================================================
+// 7B. THANH ĐIỀU HƯỚNG TỪNG CÂU (TRƯỚC / SAU & CHỌN NHANH)
+// ============================================================================
+function clampItemIndex(total) {
+  if (total <= 0) {
+    state.currentItemIndex = 0;
+    return 0;
+  }
+  if (state.currentItemIndex < 0) state.currentItemIndex = 0;
+  if (state.currentItemIndex >= total) state.currentItemIndex = total - 1;
+  return state.currentItemIndex;
+}
+
+function renderItemStepperBar(filteredIds, currentIdx, targetField) {
+  const total = filteredIds.length;
+  return `
+    <div class="bg-white rounded-2xl p-3.5 border border-sky-100 shadow-sm space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-bold text-sky-950">
+          Đang xem câu <span class="text-sky-600">${currentIdx + 1}</span> / ${total}
+        </span>
+        <div class="flex items-center gap-2">
+          <button onclick="prevItem()" ${currentIdx === 0 ? 'disabled' : ''} class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-40 disabled:cursor-not-allowed text-sky-900 transition">
+            ← Câu trước
+          </button>
+          <button onclick="nextItem(${total})" ${currentIdx >= total - 1 ? 'disabled' : ''} class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 disabled:opacity-40 disabled:cursor-not-allowed text-white transition">
+            Câu tiếp theo →
+          </button>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-1">
+        ${filteredIds.map((id, idx) => {
+          const isCurrent = idx === currentIdx;
+          const isDone = (state.items[id]?.[targetField] || '').trim().length > 0;
+          const cls = isCurrent
+            ? 'bg-sky-500 text-white border-sky-600 ring-2 ring-sky-200'
+            : (isDone
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+              : 'bg-sky-50/40 text-slate-600 border-sky-100 hover:bg-sky-100');
+          return `
+            <button onclick="goToItem(${idx})" title="${id}" class="px-2 py-1 text-[11px] font-semibold rounded-md border transition ${cls}">
+              ${idx + 1}
+            </button>
           `;
         }).join('')}
       </div>
     </div>
   `;
+}
+
+function renderPrevNextFooter(total, currentIdx) {
+  return `
+    <div class="flex items-center justify-between gap-3 pt-1">
+      <button onclick="prevItem()" ${currentIdx === 0 ? 'disabled' : ''} class="px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 disabled:opacity-40 disabled:cursor-not-allowed text-sky-900 shadow-sm transition flex items-center gap-1.5">
+        <span>←</span>
+        <span>Câu trước</span>
+      </button>
+      <span class="text-xs font-semibold text-sky-800">Câu ${currentIdx + 1} / ${total}</span>
+      <button onclick="nextItem(${total})" ${currentIdx >= total - 1 ? 'disabled' : ''} class="px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm transition flex items-center gap-1.5">
+        <span>Câu tiếp theo</span>
+        <span>→</span>
+      </button>
+    </div>
+  `;
+}
+
+function prevItem() {
+  if (state.currentItemIndex > 0) {
+    state.currentItemIndex -= 1;
+    renderAll();
+  }
+}
+
+function nextItem(total) {
+  if (state.currentItemIndex < total - 1) {
+    state.currentItemIndex += 1;
+    renderAll();
+  }
+}
+
+function goToItem(idx) {
+  state.currentItemIndex = idx;
+  renderAll();
 }
 
 function renderFilterBar(targetField) {
@@ -1255,10 +1375,10 @@ function getFilteredItemIds(targetField) {
 // ============================================================================
 // 8. XỬ LÝ TƯƠNG TÁC & QUẢN LÝ TÀI KHOẢN
 // ============================================================================
-function switchForwardSubTab(sub) { state.forwardSubTab = sub; renderAll(); }
-function switchBackSubTab(sub) { state.backSubTab = sub; renderAll(); }
-function setFilter(f) { state.filterGroup = f; renderAll(); }
-function setSearchQuery(q) { state.searchQuery = q; renderAll(); }
+function switchForwardSubTab(sub) { state.forwardSubTab = sub; state.currentItemIndex = 0; renderAll(); }
+function switchBackSubTab(sub) { state.backSubTab = sub; state.currentItemIndex = 0; renderAll(); }
+function setFilter(f) { state.filterGroup = f; state.currentItemIndex = 0; renderAll(); }
+function setSearchQuery(q) { state.searchQuery = q; state.currentItemIndex = 0; renderAll(); }
 
 function copyToField(id, fromField, toField) {
   const val = state.items[id][fromField] || '';
@@ -1846,6 +1966,9 @@ Object.assign(window, {
   switchBackSubTab,
   setFilter,
   setSearchQuery,
+  prevItem,
+  nextItem,
+  goToItem,
   updateItemField,
   updateExpert,
   copyToField,
