@@ -91,10 +91,10 @@ const ROLE_CONFIG = {
 const TAB_META = {
   overview:  { label: 'Tổng quan & Hồ sơ' },
   accounts:  { label: 'Quản lý Tài khoản' },
-  forward:   { label: 'GĐ I: Dịch xuôi (T1 & T2)' },
-  synthesis: { label: 'GĐ II: Tổng hợp (T-12)' },
-  back:      { label: 'GĐ III: Dịch ngược (BT1 & BT2)' },
-  expert:    { label: 'GĐ IV: Hội đồng & Tiền chính thức' }
+  forward:   { label: 'GĐ I: Dịch xuôi' },
+  synthesis: { label: 'GĐ II: Tổng hợp T-12' },
+  back:      { label: 'GĐ III: Dịch ngược' },
+  expert:    { label: 'GĐ IV: Hội đồng' }
 };
 
 // ============================================================================
@@ -613,19 +613,10 @@ function renderAll() {
   const effRole = getEffectiveRole();
   const cfg = ROLE_CONFIG[effRole];
   const isCoord = state.currentUser.role === 'coordinator';
+  const isAdminView = effRole === 'coordinator';
 
   document.getElementById('user-display-name').textContent = state.currentUser.name;
   document.getElementById('user-display-role').textContent = ROLE_LABELS[state.currentUser.role];
-
-  const previewBox = document.getElementById('coordinator-preview-box');
-  if (isCoord) {
-    previewBox.classList.remove('hidden');
-    previewBox.classList.add('flex');
-    document.getElementById('preview-role-select').value = state.previewRole || 'coordinator';
-  } else {
-    previewBox.classList.add('hidden');
-    previewBox.classList.remove('flex');
-  }
 
   const badge = document.getElementById('blinded-badge');
   if (cfg.blinded) {
@@ -636,48 +627,81 @@ function renderAll() {
     badge.classList.remove('flex');
   }
 
-  const tabsEl = document.getElementById('main-tabs');
-  tabsEl.innerHTML = cfg.tabs.map(t => {
-    const active = state.activeTab === t;
-    return `
-      <button onclick="setActiveTab('${t}')" class="px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap transition ${
-        active
-          ? 'bg-sky-500 text-white shadow-sm'
-          : 'text-sky-800 hover:bg-sky-50 hover:text-sky-950'
-      }">
-        ${TAB_META[t].label}
-      </button>
-    `;
-  }).join('');
+  const sidebarEl = document.getElementById('coordinator-sidebar');
+  const expertActionsEl = document.getElementById('expert-header-actions');
 
-  const actionsEl = document.getElementById('header-actions');
-  const isAdminView = effRole === 'coordinator';
-  actionsEl.innerHTML = `
-    ${isAdminView ? `
-      <button onclick="openSourceModal()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 flex items-center gap-1 transition" title="Chỉnh sửa nội dung gốc">
-        <svg class="w-3.5 h-3.5 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-        <span class="hidden sm:inline">Bản gốc</span>
+  if (isCoord) {
+    // Hiển thị bảng công cụ bên trái cho Điều phối viên
+    sidebarEl.classList.remove('hidden');
+    expertActionsEl.classList.add('hidden');
+    expertActionsEl.classList.remove('flex');
+    document.getElementById('preview-role-select').value = state.previewRole || 'coordinator';
+
+    const sidebarTabs = document.getElementById('sidebar-tabs');
+    sidebarTabs.innerHTML = cfg.tabs.map(t => {
+      const active = state.activeTab === t;
+      return `
+        <button onclick="setActiveTab('${t}')" class="w-auto lg:w-full text-left px-3 py-2 text-xs font-semibold rounded-xl whitespace-nowrap transition ${
+          active
+            ? 'bg-sky-500 text-white shadow-sm'
+            : 'text-sky-900 hover:bg-sky-50'
+        }">
+          ${TAB_META[t].label}
+        </button>
+      `;
+    }).join('');
+
+    const sidebarActions = document.getElementById('sidebar-actions');
+    sidebarActions.innerHTML = `
+      ${isAdminView ? `
+        <button onclick="openSourceModal()" class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 flex items-center gap-2 transition">
+          <svg class="w-3.5 h-3.5 text-sky-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+          <span>Sửa bản gốc</span>
+        </button>
+      ` : ''}
+      ${(!cfg.blinded) ? `
+        <button onclick="openPreviewModal()" class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 flex items-center gap-2 transition">
+          <svg class="w-3.5 h-3.5 text-sky-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.478 0-8.268-2.943-9.542-7z"/></svg>
+          <span>Xem Pre-final</span>
+        </button>
+      ` : ''}
+      <button onclick="openExportModal()" class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 flex items-center gap-2 transition">
+        <svg class="w-3.5 h-3.5 text-sky-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        <span>Xuất / Sao lưu</span>
       </button>
-    ` : ''}
-    <button onclick="openExportModal()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 flex items-center gap-1 transition">
-      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
-      <span>Xuất / Sao lưu</span>
-    </button>
-    ${(!cfg.blinded) ? `
-      <button onclick="printFullReport()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 flex items-center gap-1 transition">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-        <span class="hidden sm:inline">In PDF</span>
+      ${(!cfg.blinded) ? `
+        <button onclick="printFullReport()" class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 flex items-center gap-2 transition">
+          <svg class="w-3.5 h-3.5 text-sky-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+          <span>In báo cáo PDF</span>
+        </button>
+      ` : ''}
+      ${isAdminView ? `
+        <button onclick="confirmAction('demo')" class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-left transition">
+          Nạp dữ liệu mẫu
+        </button>
+        <button onclick="confirmAction('reset')" class="w-full px-3 py-2 text-xs font-medium rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-left transition">
+          Đặt lại dữ liệu
+        </button>
+      ` : ''}
+    `;
+  } else {
+    // Chuyên gia: ẩn bảng bên trái, chỉ hiện nút công cụ gọn trên header
+    sidebarEl.classList.add('hidden');
+    expertActionsEl.classList.remove('hidden');
+    expertActionsEl.classList.add('flex');
+    expertActionsEl.innerHTML = `
+      <button onclick="openExportModal()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-300 bg-white hover:bg-sky-50 text-sky-800 flex items-center gap-1 transition">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+        <span>Xuất</span>
       </button>
-    ` : ''}
-    ${isAdminView ? `
-      <button onclick="confirmAction('demo')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 transition">
-        Dữ liệu mẫu
-      </button>
-      <button onclick="confirmAction('reset')" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition">
-        Đặt lại
-      </button>
-    ` : ''}
-  `;
+      ${(!cfg.blinded) ? `
+        <button onclick="printFullReport()" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 flex items-center gap-1 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+          <span class="hidden sm:inline">In PDF</span>
+        </button>
+      ` : ''}
+    `;
+  }
 
   if (!cfg.tabs.includes(state.activeTab)) {
     state.activeTab = cfg.defaultTab;
@@ -694,62 +718,39 @@ function renderAll() {
 
 function renderOverview() {
   const p = calcProgress();
-  const effRole = getEffectiveRole();
-  const cfg = ROLE_CONFIG[effRole];
   const stages = [
-    { step: 'Giai đoạn I', title: 'Dịch xuôi (Forward Translation)', desc: '2 dịch giả độc lập: T1 (y tế - Informed) và T2 (phi y tế - Uninformed).', bars: [{ label: 'Bản T1', val: p.t1, cnt: p.counts.t1 }, { label: 'Bản T2', val: p.t2, cnt: p.counts.t2 }] },
-    { step: 'Giai đoạn II', title: 'Tổng hợp (Synthesis T-12)', desc: 'Thống nhất T1 & T2 thành bản chung T-12 kèm biên bản giải quyết khác biệt.', bars: [{ label: 'Bản T-12', val: p.t12, cnt: p.counts.t12 }] },
-    { step: 'Giai đoạn III', title: 'Dịch ngược (Back Translation)', desc: 'BT1 & BT2 dịch ngược từ T-12 sang Tiếng Anh trong chế độ LÀM MÙ hoàn toàn.', bars: [{ label: 'Bản BT1', val: p.bt1, cnt: p.counts.bt1 }, { label: 'Bản BT2', val: p.bt2, cnt: p.counts.bt2 }] },
-    { step: 'Giai đoạn IV', title: 'Hội đồng chuyên gia', desc: 'Đánh giá 4 tiêu chí tương đương và thông qua bản Tiền chính thức (Pre-final).', bars: [{ label: 'Tiền chính thức', val: p.preFinal, cnt: p.counts.preFinal }] }
+    { step: 'GĐ I', title: 'Dịch xuôi', bars: [{ label: 'T1', val: p.t1, cnt: p.counts.t1 }, { label: 'T2', val: p.t2, cnt: p.counts.t2 }] },
+    { step: 'GĐ II', title: 'Tổng hợp T-12', bars: [{ label: 'T-12', val: p.t12, cnt: p.counts.t12 }] },
+    { step: 'GĐ III', title: 'Dịch ngược', bars: [{ label: 'BT1', val: p.bt1, cnt: p.counts.bt1 }, { label: 'BT2', val: p.bt2, cnt: p.counts.bt2 }] },
+    { step: 'GĐ IV', title: 'Hội đồng', bars: [{ label: 'Pre-final', val: p.preFinal, cnt: p.counts.preFinal }] }
   ];
 
   const expertRoles = [
-    { key: 't1', title: 'Dịch giả xuôi T1 (Informed — Có chuyên môn y tế)' },
-    { key: 't2', title: 'Dịch giả xuôi T2 (Uninformed — Không chuyên môn y tế)' },
-    { key: 't12', title: 'Người điều phối Tổng hợp T-12 (Recording Observer)' },
-    { key: 'bt1', title: 'Dịch giả ngược BT1 (Blinded — Tiếng Anh thành thạo)' },
-    { key: 'bt2', title: 'Dịch giả ngược BT2 (Blinded — Tiếng Anh thành thạo)' },
-    { key: 'chair', title: 'Chủ tịch Hội đồng Chuyên gia (Expert Committee Chair)' }
+    { key: 't1', title: 'Dịch giả xuôi T1' },
+    { key: 't2', title: 'Dịch giả xuôi T2' },
+    { key: 't12', title: 'Tổng hợp T-12' },
+    { key: 'bt1', title: 'Dịch giả ngược BT1' },
+    { key: 'bt2', title: 'Dịch giả ngược BT2' },
+    { key: 'chair', title: 'Chủ tịch Hội đồng' }
   ];
 
   return `
-    <div class="space-y-6">
-      <div class="bg-gradient-to-r from-sky-200 via-sky-100 to-blue-100 rounded-2xl p-6 text-sky-950 shadow-sm border border-sky-200">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div class="space-y-1.5">
-            <span class="inline-block px-2.5 py-0.5 text-xs font-semibold rounded-full bg-white/80 text-sky-800 border border-sky-300">
-              Đồng bộ trực tuyến Firebase • Vai trò: ${ROLE_LABELS[effRole]}
-            </span>
-            <h2 class="text-xl sm:text-2xl font-bold text-sky-950">Tổng quan Tiến độ Thích nghi Back-PAQ-10</h2>
-            <p class="text-sm text-sky-800 max-w-2xl">
-              Mọi bản dịch và đánh giá được lưu trực tiếp lên Firebase. Các thành viên chỉ cần đăng nhập bằng tài khoản được cấp để làm việc song song.
-            </p>
-          </div>
-          ${!cfg.blinded ? `
-            <button onclick="openPreviewModal()" class="shrink-0 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2 self-start md:self-center">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.478 0-8.268-2.943-9.542-7z"/></svg>
-              Xem trước Pre-final
-            </button>
-          ` : ''}
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="space-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
         ${stages.map(s => `
-          <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col justify-between gap-4">
-            <div>
-              <span class="text-xs font-bold uppercase tracking-wider text-sky-600">${s.step}</span>
-              <h3 class="font-bold text-sky-950 mt-1">${s.title}</h3>
-              <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">${s.desc}</p>
+          <div class="bg-white rounded-2xl p-4 border border-sky-100 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold uppercase text-sky-600">${s.step}</span>
+              <h3 class="font-bold text-sm text-sky-950">${s.title}</h3>
             </div>
-            <div class="space-y-2.5 pt-2 border-t border-sky-50">
+            <div class="space-y-2 pt-2 border-t border-sky-50">
               ${s.bars.map(b => `
                 <div>
                   <div class="flex justify-between text-xs font-medium mb-1">
                     <span class="text-slate-700">${b.label}</span>
                     <span class="text-sky-900 font-semibold">${b.val}% (${b.cnt}/${p.total})</span>
                   </div>
-                  <div class="w-full h-2 bg-sky-100 rounded-full overflow-hidden">
+                  <div class="w-full h-1.5 bg-sky-100 rounded-full overflow-hidden">
                     <div class="h-full bg-sky-500 rounded-full transition-all duration-300" style="width: ${b.val}%"></div>
                   </div>
                 </div>
@@ -760,39 +761,35 @@ function renderOverview() {
       </div>
 
       <div class="bg-white rounded-2xl border border-sky-100 shadow-sm overflow-hidden">
-        <div class="px-6 py-4 border-b border-sky-100 bg-sky-50/70">
-          <h3 class="font-bold text-base text-sky-950">Hồ sơ Chuyên gia Tham gia (Expert Profiles)</h3>
-          <p class="text-xs text-sky-700">Thông tin được đồng bộ trên Firebase và tự động điền vào Trang bìa Báo cáo PDF.</p>
+        <div class="px-5 py-3 border-b border-sky-100 bg-sky-50/70">
+          <h3 class="font-bold text-sm text-sky-950">Hồ sơ Chuyên gia</h3>
         </div>
-        <div class="p-6 space-y-5">
+        <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
           ${expertRoles.map(er => {
             const exp = state.experts[er.key] || {};
             return `
-              <div class="p-4 rounded-xl border border-sky-100 bg-sky-50/30 space-y-3">
-                <div class="flex items-center justify-between border-b border-sky-100 pb-2">
-                  <h4 class="font-semibold text-sm text-sky-950">${er.title}</h4>
-                  <span class="text-[10px] font-semibold text-sky-700 bg-sky-100 px-2 py-0.5 rounded-full">Điều phối viên chỉnh sửa</span>
-                </div>
-                <div class="space-y-2.5">
-                  <div>
-                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Họ và tên</label>
-                    <input type="text" value="${escapeHtml(exp.name || '')}" oninput="updateExpert('${er.key}', 'name', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
+              <div class="p-3.5 rounded-xl border border-sky-100 bg-sky-50/30 space-y-2">
+                <h4 class="font-bold text-xs text-sky-950 border-b border-sky-100 pb-1.5">${er.title}</h4>
+                <div class="grid grid-cols-2 gap-2">
+                  <div class="col-span-2">
+                    <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Họ và tên</label>
+                    <input type="text" value="${escapeHtml(exp.name || '')}" oninput="updateExpert('${er.key}', 'name', this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Học hàm / Học vị</label>
-                    <input type="text" value="${escapeHtml(exp.degree || '')}" oninput="updateExpert('${er.key}', 'degree', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
+                    <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Học vị</label>
+                    <input type="text" value="${escapeHtml(exp.degree || '')}" oninput="updateExpert('${er.key}', 'degree', this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Chuyên ngành</label>
-                    <input type="text" value="${escapeHtml(exp.specialty || '')}" oninput="updateExpert('${er.key}', 'specialty', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
+                    <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Ngày thực hiện</label>
+                    <input type="date" value="${escapeHtml(exp.date || '')}" oninput="updateExpert('${er.key}', 'date', this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Ngày thực hiện</label>
-                    <input type="date" value="${escapeHtml(exp.date || '')}" oninput="updateExpert('${er.key}', 'date', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
+                    <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Chuyên ngành</label>
+                    <input type="text" value="${escapeHtml(exp.specialty || '')}" oninput="updateExpert('${er.key}', 'specialty', this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                   <div>
-                    <label class="block text-[11px] font-medium text-slate-600 mb-1">Đơn vị công tác</label>
-                    <input type="text" value="${escapeHtml(exp.org || '')}" oninput="updateExpert('${er.key}', 'org', this.value)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
+                    <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Đơn vị công tác</label>
+                    <input type="text" value="${escapeHtml(exp.org || '')}" oninput="updateExpert('${er.key}', 'org', this.value)" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white" />
                   </div>
                 </div>
               </div>
@@ -806,14 +803,11 @@ function renderOverview() {
 
 function renderAccounts() {
   return `
-    <div class="space-y-5">
-      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 class="text-lg font-bold text-sky-950">Quản lý Tài khoản Chuyên gia (Cấp quyền tự động)</h2>
-          <p class="text-xs text-slate-500 mt-0.5">Tạo tài khoản Email & Mật khẩu gửi cho từng chuyên gia. Khi đăng nhập, hệ thống sẽ tự nhận dạng vai trò và khóa đúng quyền làm mù.</p>
-        </div>
-        <button onclick="openAccountModal()" class="px-4 py-2.5 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition flex items-center gap-1.5 self-start sm:self-center">
-          <span>+ Cấp tài khoản mới</span>
+    <div class="space-y-4">
+      <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex items-center justify-between gap-3">
+        <h2 class="text-base font-bold text-sky-950">Quản lý Tài khoản</h2>
+        <button onclick="openAccountModal()" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition">
+          + Cấp tài khoản mới
         </button>
       </div>
 
@@ -822,22 +816,21 @@ function renderAccounts() {
           <table class="w-full text-left border-collapse">
             <thead>
               <tr class="bg-sky-50 border-b border-sky-100 text-[11px] uppercase tracking-wider text-sky-800">
-                <th class="px-4 py-3 font-semibold">Chuyên gia</th>
-                <th class="px-4 py-3 font-semibold">Vai trò (Tự nhận dạng)</th>
-                <th class="px-4 py-3 font-semibold">Email đăng nhập</th>
-                <th class="px-4 py-3 font-semibold">Xác thực</th>
-                <th class="px-4 py-3 font-semibold text-right">Thao tác</th>
+                <th class="px-4 py-2.5 font-semibold">Chuyên gia</th>
+                <th class="px-4 py-2.5 font-semibold">Vai trò</th>
+                <th class="px-4 py-2.5 font-semibold">Email</th>
+                <th class="px-4 py-2.5 font-semibold text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-sky-50 text-xs">
               ${state.accounts.map(acc => `
                 <tr class="hover:bg-sky-50/50 transition">
-                  <td class="px-4 py-3">
+                  <td class="px-4 py-2.5">
                     <div class="font-bold text-sky-950">${escapeHtml(acc.name)}</div>
                     <div class="text-[11px] text-slate-500">${escapeHtml(acc.degree || '')} ${acc.org ? '• ' + escapeHtml(acc.org) : ''}</div>
                   </td>
-                  <td class="px-4 py-3">
-                    <span class="inline-block px-2.5 py-1 rounded-lg font-semibold text-[11px] ${
+                  <td class="px-4 py-2.5">
+                    <span class="inline-block px-2 py-0.5 rounded-lg font-semibold text-[11px] ${
                       acc.role === 'coordinator' ? 'bg-sky-600 text-white' :
                       (acc.role === 'bt1' || acc.role === 'bt2' || acc.role === 't1' || acc.role === 't2') ? 'bg-amber-100 text-amber-900' :
                       'bg-sky-100 text-sky-800'
@@ -845,17 +838,16 @@ function renderAccounts() {
                       ${ROLE_LABELS[acc.role] || acc.role}
                     </span>
                   </td>
-                  <td class="px-4 py-3 font-mono text-slate-700">${escapeHtml(acc.email)}</td>
-                  <td class="px-4 py-3 text-[11px] text-emerald-700 font-medium">Firebase Email/Password</td>
-                  <td class="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
-                    <button onclick="copyInviteInfo('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 font-semibold transition">
+                  <td class="px-4 py-2.5 font-mono text-slate-700">${escapeHtml(acc.email)}</td>
+                  <td class="px-4 py-2.5 text-right whitespace-nowrap space-x-1">
+                    <button onclick="copyInviteInfo('${escapeAttr(acc.id)}')" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 font-semibold transition">
                       Sao chép mời
                     </button>
-                    <button onclick="openAccountModal('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition">
+                    <button onclick="openAccountModal('${escapeAttr(acc.id)}')" class="px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition">
                       Sửa
                     </button>
                     ${acc.email !== state.currentUser.email ? `
-                      <button onclick="confirmDeleteAccount('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold transition">
+                      <button onclick="confirmDeleteAccount('${escapeAttr(acc.id)}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold transition">
                         Xóa
                       </button>
                     ` : ''}
@@ -883,25 +875,18 @@ function renderForward() {
   const item = currentId ? state.items[currentId] : null;
 
   return `
-    <div class="space-y-5">
-      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2 flex-wrap">
-            <h2 class="text-lg font-bold text-sky-950">Giai đoạn I: Dịch xuôi (${activeT.toUpperCase()})</h2>
-            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
-              Tiến độ: ${p.counts[activeT]}/${p.total} (${p[activeT]}%)
-            </span>
-          </div>
-          <p class="text-xs text-slate-500">
-            ${activeT === 't1'
-              ? 'Bản T1 (Informed): Dịch giả có chuyên môn y tế, nắm rõ khái niệm lâm sàng của thang đo.'
-              : 'Bản T2 (Uninformed): Dịch giả không có chuyên môn y tế, phản ánh ngôn ngữ đời thường tự nhiên.'}
-          </p>
+    <div class="space-y-4">
+      <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h2 class="text-base font-bold text-sky-950">Giai đoạn I: Dịch xuôi (${activeT.toUpperCase()})</h2>
+          <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+            ${p.counts[activeT]}/${p.total} (${p[activeT]}%)
+          </span>
         </div>
         ${(!isLockedT1 && !isLockedT2) ? `
-          <div class="flex items-center gap-2">
-            <button onclick="switchForwardSubTab('t1')" class="px-4 py-2 text-xs font-semibold rounded-xl transition ${activeT === 't1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T1 (Informed)</button>
-            <button onclick="switchForwardSubTab('t2')" class="px-4 py-2 text-xs font-semibold rounded-xl transition ${activeT === 't2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T2 (Uninformed)</button>
+          <div class="flex items-center gap-1.5">
+            <button onclick="switchForwardSubTab('t1')" class="px-3.5 py-1.5 text-xs font-semibold rounded-xl transition ${activeT === 't1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T1</button>
+            <button onclick="switchForwardSubTab('t2')" class="px-3.5 py-1.5 text-xs font-semibold rounded-xl transition ${activeT === 't2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T2</button>
           </div>
         ` : ''}
       </div>
@@ -909,11 +894,11 @@ function renderForward() {
       ${renderFilterBar(activeT)}
 
       ${!item ? `
-        <div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
+        <div class="bg-white rounded-2xl p-6 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
       ` : `
         ${renderItemStepperBar(filteredIds, safeIndex, activeT)}
 
-        <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
+        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-sky-100 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <span class="px-2.5 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
@@ -925,7 +910,7 @@ function renderForward() {
           <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt bên phải cùng 1 hàng -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh (Source EN)</div>
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh</div>
               <div class="text-sm font-semibold text-sky-950 leading-relaxed flex-1">${escapeHtml(item.source)}</div>
             </div>
             <div class="flex flex-col">
@@ -955,32 +940,30 @@ function renderSynthesis() {
   const item = currentId ? state.items[currentId] : null;
 
   return `
-    <div class="space-y-5">
-      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm">
-        <div class="flex items-center gap-2 flex-wrap">
-          <h2 class="text-lg font-bold text-sky-950">Giai đoạn II: Tổng hợp Bản dịch (Synthesis T-12)</h2>
+    <div class="space-y-4">
+      <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h2 class="text-base font-bold text-sky-950">Giai đoạn II: Tổng hợp T-12</h2>
           <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
-            Tiến độ T-12: ${p.counts.t12}/${p.total} (${p.t12}%)
+            ${p.counts.t12}/${p.total} (${p.t12}%)
           </span>
         </div>
-        <p class="text-xs text-slate-500 mt-1">Đối chiếu bản gốc, T1 và T2 (cập nhật thời gian thực từ Firebase) để thống nhất bản dịch chung T-12.</p>
         ${(p.t1 < 100 || p.t2 < 100) ? `
-          <div class="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
-            <svg class="w-4 h-4 shrink-0 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-            <span><strong>Tiến độ dịch xuôi:</strong> T1 đạt ${p.t1}% (${p.counts.t1}/${p.total}) • T2 đạt ${p.t2}% (${p.counts.t2}/${p.total}).</span>
-          </div>
+          <span class="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+            T1: ${p.counts.t1}/${p.total} • T2: ${p.counts.t2}/${p.total}
+          </span>
         ` : ''}
       </div>
 
       ${renderFilterBar('t12')}
 
       ${!item ? `
-        <div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
+        <div class="bg-white rounded-2xl p-6 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
       ` : `
         ${renderItemStepperBar(filteredIds, safeIndex, 't12')}
 
-        <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
+        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-sky-100 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2">
             <div class="flex items-center gap-2">
               <span class="px-2.5 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
               <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
@@ -990,18 +973,18 @@ function renderSynthesis() {
 
           <!-- Đối chiếu T1 và T2 -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
+            <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200">
               <div class="flex items-center justify-between mb-1">
-                <span class="text-xs font-bold text-sky-900">Bản T1 (Informed)</span>
+                <span class="text-xs font-bold text-sky-900">Bản T1</span>
                 <button onclick="copyToField('${item.id}', 't1', 't12')" class="text-[11px] font-semibold text-sky-700 hover:underline">Chép sang T-12 →</button>
               </div>
               <p class="text-sm text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Chưa có dữ liệu T1</em>'}</p>
               ${item.t1Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-100"><strong>Ghi chú T1:</strong> ${escapeHtml(item.t1Note)}</p>` : ''}
             </div>
 
-            <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
+            <div class="p-3 rounded-xl bg-blue-50/60 border border-blue-200">
               <div class="flex items-center justify-between mb-1">
-                <span class="text-xs font-bold text-blue-900">Bản T2 (Uninformed)</span>
+                <span class="text-xs font-bold text-blue-900">Bản T2</span>
                 <button onclick="copyToField('${item.id}', 't2', 't12')" class="text-[11px] font-semibold text-blue-700 hover:underline">Chép sang T-12 →</button>
               </div>
               <p class="text-sm text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Chưa có dữ liệu T2</em>'}</p>
@@ -1012,11 +995,11 @@ function renderSynthesis() {
           <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt T-12 bên phải cùng 1 hàng -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh (Source EN)</div>
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh</div>
               <div class="text-sm font-semibold text-sky-950 leading-relaxed flex-1">${escapeHtml(item.source)}</div>
             </div>
             <div class="flex flex-col">
-              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản tổng hợp thống nhất Tiếng Việt (T-12)</label>
+              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản tổng hợp Tiếng Việt (T-12)</label>
               <textarea rows="3" data-bind-item="${item.id}:t12" oninput="updateItemField('${item.id}', 't12', this.value)" class="w-full flex-1 px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">${escapeHtml(item.t12 || '')}</textarea>
             </div>
           </div>
@@ -1047,30 +1030,18 @@ function renderBack() {
   const item = currentId ? state.items[currentId] : null;
 
   return `
-    <div class="space-y-5">
-      <div class="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex items-start gap-3">
-        <svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
-        </svg>
-        <div class="text-xs text-amber-900">
-          <strong class="font-bold">CHẾ ĐỘ LÀM MÙ NGHIÊM NGẶT (BLINDED BACK-TRANSLATION):</strong> Theo chuẩn Beaton et al. (2000), Bản gốc Tiếng Anh, T1, T2 và bản dịch ngược còn lại đã được <strong>ẩn hoàn toàn</strong>. Dịch giả chỉ dựa duy nhất vào bản Tiếng Việt <strong>T-12</strong> để dịch ngược sang Tiếng Anh.
-        </div>
-      </div>
-
-      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2 flex-wrap">
-            <h2 class="text-lg font-bold text-sky-950">Giai đoạn III: Dịch ngược (${activeBT.toUpperCase()})</h2>
-            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
-              Tiến độ: ${p.counts[activeBT]}/${p.total} (${p[activeBT]}%)
-            </span>
-          </div>
-          <p class="text-xs text-slate-500">Dịch ngược từ bản Tiếng Việt T-12 sang Tiếng Anh để kiểm tra tính nhất quán về nội dung.</p>
+    <div class="space-y-4">
+      <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h2 class="text-base font-bold text-sky-950">Giai đoạn III: Dịch ngược (${activeBT.toUpperCase()})</h2>
+          <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+            ${p.counts[activeBT]}/${p.total} (${p[activeBT]}%)
+          </span>
         </div>
         ${(!isLockedBT1 && !isLockedBT2) ? `
-          <div class="flex items-center gap-2">
-            <button onclick="switchBackSubTab('bt1')" class="px-4 py-2 text-xs font-semibold rounded-xl transition ${activeBT === 'bt1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT1</button>
-            <button onclick="switchBackSubTab('bt2')" class="px-4 py-2 text-xs font-semibold rounded-xl transition ${activeBT === 'bt2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT2</button>
+          <div class="flex items-center gap-1.5">
+            <button onclick="switchBackSubTab('bt1')" class="px-3.5 py-1.5 text-xs font-semibold rounded-xl transition ${activeBT === 'bt1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT1</button>
+            <button onclick="switchBackSubTab('bt2')" class="px-3.5 py-1.5 text-xs font-semibold rounded-xl transition ${activeBT === 'bt2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT2</button>
           </div>
         ` : ''}
       </div>
@@ -1078,11 +1049,11 @@ function renderBack() {
       ${renderFilterBar(activeBT)}
 
       ${!item ? `
-        <div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
+        <div class="bg-white rounded-2xl p-6 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
       ` : `
         ${renderItemStepperBar(filteredIds, safeIndex, activeBT)}
 
-        <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
+        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-sky-100 shadow-sm space-y-4">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
               <span class="px-2.5 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
@@ -1094,20 +1065,20 @@ function renderBack() {
           <!-- Ô Tiếng Anh bên trái (Dịch ngược), Ô Tiếng Việt bên phải (T-12) cùng 1 hàng -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="flex flex-col">
-              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản dịch ngược Tiếng Anh (${activeBT.toUpperCase()} — English)</label>
+              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản dịch ngược Tiếng Anh (${activeBT.toUpperCase()})</label>
               <textarea rows="3" data-bind-item="${item.id}:${activeBT}" oninput="updateItemField('${item.id}', '${activeBT}', this.value)" class="w-full flex-1 px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">${escapeHtml(item[activeBT] || '')}</textarea>
             </div>
             <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản Tiếng Việt cần dịch ngược (T-12)</div>
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản Tiếng Việt (T-12)</div>
               <div class="text-sm font-semibold text-sky-950 leading-relaxed flex-1">
-                ${item.t12 ? escapeHtml(item.t12) : '<span class="text-rose-600 italic font-normal">Chưa có nội dung bản tổng hợp T-12. Vui lòng chờ Giai đoạn II hoàn tất.</span>'}
+                ${item.t12 ? escapeHtml(item.t12) : '<span class="text-rose-600 italic font-normal">Chưa có nội dung bản tổng hợp T-12.</span>'}
               </div>
             </div>
           </div>
 
           <!-- Ghi chú ở phía dưới -->
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú về từ ngữ chưa rõ nghĩa trong T-12</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú</label>
             <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item[noteField] || '')}</textarea>
           </div>
         </div>
@@ -1132,19 +1103,15 @@ function renderExpert() {
   ];
 
   return `
-    <div class="space-y-5">
-      <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2 flex-wrap">
-            <h2 class="text-lg font-bold text-sky-950">Giai đoạn IV: Hội đồng Chuyên gia</h2>
-            <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
-              Tiến độ Pre-final: ${p.counts.preFinal}/${p.total} (${p.preFinal}%)
-            </span>
-          </div>
-          <p class="text-xs text-slate-500">Đối chiếu toàn diện 6 phiên bản, đánh giá 4 tiêu chí tương đương của Beaton và chốt bản Tiền chính thức.</p>
+    <div class="space-y-4">
+      <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h2 class="text-base font-bold text-sky-950">Giai đoạn IV: Hội đồng Chuyên gia</h2>
+          <span class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+            ${p.counts.preFinal}/${p.total} (${p.preFinal}%)
+          </span>
         </div>
-        <button onclick="openPreviewModal()" class="px-4 py-2.5 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition flex items-center gap-2 self-start md:self-center">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.478 0-8.268-2.943-9.542-7z"/></svg>
+        <button onclick="openPreviewModal()" class="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition">
           Xem trước Pre-final
         </button>
       </div>
@@ -1152,12 +1119,12 @@ function renderExpert() {
       ${renderFilterBar('preFinal')}
 
       ${!item ? `
-        <div class="bg-white rounded-2xl p-8 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
+        <div class="bg-white rounded-2xl p-6 text-center text-sm text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
       ` : `
         ${renderItemStepperBar(filteredIds, safeIndex, 'preFinal')}
 
-        <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2.5">
+        <div class="bg-white rounded-2xl p-4 sm:p-5 border border-sky-100 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2">
             <div class="flex items-center gap-2">
               <span class="px-2.5 py-0.5 text-xs font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
               <span class="text-xs font-medium text-sky-700">${item.groupLabel}</span>
@@ -1167,19 +1134,19 @@ function renderExpert() {
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
             <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
-              <div class="font-bold text-blue-800 mb-0.5">Dịch xuôi T1 (VI)</div>
+              <div class="font-bold text-blue-800 mb-0.5">T1 (VI)</div>
               <div class="text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Trống</em>'}</div>
             </div>
             <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
-              <div class="font-bold text-blue-800 mb-0.5">Dịch xuôi T2 (VI)</div>
+              <div class="font-bold text-blue-800 mb-0.5">T2 (VI)</div>
               <div class="text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Trống</em>'}</div>
             </div>
             <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
-              <div class="font-bold text-amber-900 mb-0.5">Dịch ngược BT1 (EN)</div>
+              <div class="font-bold text-amber-900 mb-0.5">BT1 (EN)</div>
               <div class="text-slate-800">${item.bt1 ? escapeHtml(item.bt1) : '<em class="text-slate-400">Trống</em>'}</div>
             </div>
             <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
-              <div class="font-bold text-amber-900 mb-0.5">Dịch ngược BT2 (EN)</div>
+              <div class="font-bold text-amber-900 mb-0.5">BT2 (EN)</div>
               <div class="text-slate-800">${item.bt2 ? escapeHtml(item.bt2) : '<em class="text-slate-400">Trống</em>'}</div>
             </div>
             <div class="p-3 rounded-xl bg-sky-100/60 border border-sky-200 md:col-span-2">
@@ -1188,8 +1155,8 @@ function renderExpert() {
             </div>
           </div>
 
-          <div class="p-3.5 rounded-xl bg-sky-50/50 border border-sky-100">
-            <div class="text-xs font-bold text-sky-950 mb-2">Đánh giá 4 tiêu chí tương đương (Nhấn để đổi trạng thái)</div>
+          <div class="p-3 rounded-xl bg-sky-50/50 border border-sky-100">
+            <div class="text-xs font-bold text-sky-950 mb-2">4 tiêu chí tương đương</div>
             <div class="flex flex-wrap gap-2">
               ${eqLabels.map(eq => {
                 const val = item.eq[eq.key] || 'pending';
@@ -1211,18 +1178,18 @@ function renderExpert() {
           <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt Tiền chính thức bên phải cùng 1 hàng -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="p-3.5 rounded-xl bg-sky-50/80 border border-sky-200 flex flex-col">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh (Source EN)</div>
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh</div>
               <div class="text-sm font-semibold text-sky-950 leading-relaxed flex-1">${escapeHtml(item.source)}</div>
             </div>
             <div class="flex flex-col">
-              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản Tiền chính thức (Pre-final — Tiếng Việt)</label>
+              <label class="block text-xs font-semibold text-sky-950 mb-1.5">Bản Tiền chính thức (Pre-final)</label>
               <textarea rows="3" data-bind-item="${item.id}:preFinal" oninput="updateItemField('${item.id}', 'preFinal', this.value)" class="w-full flex-1 px-3 py-2 text-sm rounded-xl border border-sky-300 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/20">${escapeHtml(item.preFinal || '')}</textarea>
             </div>
           </div>
 
           <!-- Ghi chú ở phía dưới -->
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Quyết định / Ghi chú Hội đồng</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Ghi chú Hội đồng</label>
             <textarea rows="2" data-bind-item="${item.id}:expertNote" oninput="updateItemField('${item.id}', 'expertNote', this.value)" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(item.expertNote || '')}</textarea>
           </div>
         </div>
