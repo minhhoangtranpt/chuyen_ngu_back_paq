@@ -288,7 +288,7 @@ export function initPageAuth(pageKey, renderCallback) {
         if (currentPageKey === 'login') showLoginScreen();
         else window.location.href = './index.html';
       }
-    }, 6000);
+    }, 4000);
 
     onAuthStateChanged(auth, async (user) => {
       resolvedFirstAuth = true;
@@ -340,7 +340,12 @@ export function initPageAuth(pageKey, renderCallback) {
 
 async function resolveUserProfileAndRoute(user) {
   const emailLower = (user.email || '').trim().toLowerCase();
-  const snap = await getDocs(getAccountsCol());
+  const snap = await Promise.race([
+    getDocs(getAccountsCol()),
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Hết thời gian kết nối Firestore (timeout).')), 8000)
+    )
+  ]);
   const allAccounts = [];
   snap.forEach(d => allAccounts.push({ id: d.id, ...d.data() }));
 
