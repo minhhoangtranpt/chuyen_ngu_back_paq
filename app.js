@@ -944,9 +944,7 @@ function renderAll() {
   if (!state.currentUser || CURRENT_PAGE === 'login') return;
 
   const nameEl = document.getElementById('user-display-name');
-  const roleEl = document.getElementById('user-display-role');
   if (nameEl) nameEl.textContent = state.currentUser.name || state.currentUser.email;
-  if (roleEl) roleEl.textContent = ROLE_LABELS[state.currentUser.role] || state.currentUser.role;
 
   // Hiển thị nút quay về trang Điều phối viên nếu Điều phối viên đang mở trang vai trò khác
   const backCoordLink = document.getElementById('back-to-coordinator-link');
@@ -1042,6 +1040,14 @@ function renderOverview() {
         { label: 'Bản BT1', val: p.bt1, cnt: p.counts.bt1, subKey: 'bt1' },
         { label: 'Bản BT2', val: p.bt2, cnt: p.counts.bt2, subKey: 'bt2' }
       ]
+    },
+    {
+      step: 'Giai đoạn IV',
+      title: 'Hội đồng chuyên gia',
+      bars: [{ label: 'Tiền chính thức', val: p.preFinal, cnt: p.counts.preFinal }]
+    }
+  ];
+
   const expertMemberAccounts = state.accounts.filter(a => a.role === 'expert');
   const expertMemberRoles = expertMemberAccounts.length > 0
     ? expertMemberAccounts.map((acc, idx) => ({
@@ -1562,29 +1568,6 @@ function renderExpert() {
             <div class="p-3 rounded-xl bg-sky-100/60 border border-sky-200 md:col-span-2">
               <div class="font-bold text-sky-900 mb-0.5">Tổng hợp T-12 (VI)</div>
               <div class="text-slate-900 font-medium">${item.t12 ? escapeHtml(stripLeadingNumber(item.t12)) : '<em class="text-slate-400">Trống</em>'}</div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-sm">
-            <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
-              <div class="font-bold text-blue-800 mb-0.5">T1 (VI)</div>
-              <div class="text-slate-800">${!isRoleSubmitted('t1') ? '<em class="text-amber-700">Chưa gửi</em>' : (t1Data && t1Data.text ? escapeHtml(t1Data.text) : '<em class="text-slate-400">Trống</em>')}</div>
-            </div>
-            <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
-              <div class="font-bold text-blue-800 mb-0.5">T2 (VI)</div>
-              <div class="text-slate-800">${!isRoleSubmitted('t2') ? '<em class="text-amber-700">Chưa gửi</em>' : (t2Data && t2Data.text ? escapeHtml(t2Data.text) : '<em class="text-slate-400">Trống</em>')}</div>
-            </div>
-            <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
-              <div class="font-bold text-amber-900 mb-0.5">BT1 (EN)</div>
-              <div class="text-slate-800">${!isRoleSubmitted('bt1') ? '<em class="text-amber-700">Chưa gửi</em>' : (bt1Data && bt1Data.text ? escapeHtml(bt1Data.text) : '<em class="text-slate-400">Trống</em>')}</div>
-            </div>
-            <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
-              <div class="font-bold text-amber-900 mb-0.5">BT2 (EN)</div>
-              <div class="text-slate-800">${!isRoleSubmitted('bt2') ? '<em class="text-amber-700">Chưa gửi</em>' : (bt2Data && bt2Data.text ? escapeHtml(bt2Data.text) : '<em class="text-slate-400">Trống</em>')}</div>
-            </div>
-            <div class="p-3 rounded-xl bg-sky-100/60 border border-sky-200 md:col-span-2">
-              <div class="font-bold text-sky-900 mb-0.5">Tổng hợp T-12 (VI)</div>
-              <div class="text-slate-900 font-medium">${item.t12 ? escapeHtml(item.t12) : '<em class="text-slate-400">Trống</em>'}</div>
             </div>
           </div>
 
