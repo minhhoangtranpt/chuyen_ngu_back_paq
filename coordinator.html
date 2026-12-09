@@ -42,10 +42,7 @@
 
         <div class="flex flex-wrap items-center gap-2">
           <div class="flex items-center gap-2 bg-sky-50 rounded-xl px-3 py-1.5 border border-sky-200">
-            <div class="text-right">
-              <div id="user-display-name" class="text-xs font-bold text-sky-950 leading-tight">—</div>
-              <div id="user-display-role" class="text-[11px] text-sky-700 font-medium leading-tight">—</div>
-            </div>
+            <div id="user-display-name" class="text-xs font-bold text-sky-950 leading-tight">—</div>
             <button onclick="handleLogout()" class="ml-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition">
               Đăng xuất
             </button>
@@ -147,6 +144,20 @@
         </div>
       </div>
       <div id="preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
+    </div>
+  </div>
+
+  <!-- Modal Xem toàn bộ Bản gốc Tiếng Anh -->
+  <div id="original-preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-4xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
+      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
+        <h3 class="font-bold text-base">Xem toàn bộ Bản gốc Tiếng Anh (Back-PAQ-10)</h3>
+        <div class="flex items-center gap-2">
+          <button onclick="printOriginalOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">In bản gốc</button>
+          <button onclick="closeModal('original-preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
+        </div>
+      </div>
+      <div id="original-preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
     </div>
   </div>
 
