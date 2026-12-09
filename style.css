@@ -28,7 +28,38 @@ border-radius: 9999px;
 background: #38bdf8;
 }
 
-/* ... existing code ... */
+/* Định dạng in báo cáo PDF */
+@media print {
+body {
+background: #ffffff !important;
+color: #000000 !important;
+}
+
+.no-print {
+display: none !important;
+}
+
+#print-area {
+display: block !important;
+}
+
+.page-break {
+page-break-before: always;
+}
+
+table {
+border-collapse: collapse;
+width: 100%;
+}
+
+th,
+td {
+border: 1px solid #cbd5e1;
+padding: 6px 8px;
+font-size: 11px;
+vertical-align: top;
+}
+
 th {
 background-color: #e0f2fe !important;
 -webkit-print-color-adjust: exact;
