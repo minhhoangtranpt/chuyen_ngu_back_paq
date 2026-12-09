@@ -1,6 +1,6 @@
 // ============================================================================
 // Chuyển ngữ - Back Pain Attitudes Questionnaire (Beaton et al., 2000)
-// Tệp logic ứng dụng & đồng bộ Firebase Firestore (app.js)
+// Tệp logic ứng dụng đa trang & đồng bộ Firebase Firestore (app.js)
 // ============================================================================
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -38,6 +38,20 @@ const firebaseConfig =
   typeof __firebase_config !== 'undefined'
     ? JSON.parse(__firebase_config)
     : MANUAL_FIREBASE_CONFIG;
+
+// Trang HTML hiện tại (xác định qua thuộc tính data-page của thẻ <body>)
+const CURRENT_PAGE = (document.body && document.body.dataset && document.body.dataset.page) || 'login';
+
+// Ánh xạ vai trò -> tệp HTML tương ứng
+const ROLE_PAGES = {
+  coordinator: './coordinator.html',
+  t12: './coordinator.html',
+  t1: './t1.html',
+  t2: './t2.html',
+  bt1: './bt1.html',
+  bt2: './bt2.html',
+  expert: './expert.html'
+};
 
 // ============================================================================
 // 2. CẤU TRÚC THANG ĐO BACK-PAQ-10, VAI TRÒ & THANG CHẤM ĐIỂM HỘI ĐỒNG
@@ -87,22 +101,13 @@ const ROLE_LABELS = {
   expert: 'Thành viên Hội đồng chuyên gia'
 };
 
-// Chuyên gia KHÔNG được xem Tổng quan & Hồ sơ (chỉ Điều phối viên được xem)
-const ROLE_CONFIG = {
-  coordinator: { tabs: ['overview', 'accounts', 'forward', 'synthesis', 'back', 'expert'], blinded: false, defaultTab: 'overview' },
-  t1:          { tabs: ['forward'], blinded: true, forceForward: 't1', defaultTab: 'forward' },
-  t2:          { tabs: ['forward'], blinded: true, forceForward: 't2', defaultTab: 'forward' },
-  t12:         { tabs: ['synthesis'], blinded: false, defaultTab: 'synthesis' },
-  bt1:         { tabs: ['back'], blinded: true, forceBack: 'bt1', defaultTab: 'back' },
-  bt2:         { tabs: ['back'], blinded: true, forceBack: 'bt2', defaultTab: 'back' },
-  expert:      { tabs: ['expert'], blinded: false, defaultTab: 'expert' }
-};
+const COORDINATOR_TABS = ['overview', 'accounts', 'synthesis', 'forward', 'back', 'expert'];
 
 const TAB_META = {
   overview:  { label: 'Tổng quan & Hồ sơ' },
   accounts:  { label: 'Quản lý Tài khoản' },
+  synthesis: { label: 'Tổng hợp T-12' },
   forward:   { label: 'GĐ I: Dịch xuôi' },
-  synthesis: { label: 'GĐ II: Tổng hợp T-12' },
   back:      { label: 'GĐ III: Dịch ngược' },
   expert:    { label: 'GĐ IV: Hội đồng' }
 };
@@ -164,6 +169,9 @@ function getItemDoc(itemId) {
 function getExpertsDoc() {
   return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_meta', 'experts');
 }
+function getSubmissionsDoc() {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_meta', 'submissions');
+}
 
 function createEmptyItemsMap() {
   const map = {};
@@ -187,9 +195,17 @@ function createEmptyItemsMap() {
   return map;
 }
 
+function createEmptySubmissions() {
+  return {
+    t1: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} },
+    t2: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} },
+    bt1: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} },
+    bt2: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} }
+  };
+}
+
 const state = {
   currentUser: null,
-  previewRole: null,
   activeTab: 'overview',
   forwardSubTab: 't1',
   backSubTab: 'bt1',
@@ -205,18 +221,11 @@ const state = {
     bt2: { name: '', degree: '', specialty: '', org: '', date: '' },
     chair: { name: '', degree: '', specialty: '', org: '', date: '' }
   },
+  submissions: createEmptySubmissions(),
   items: createEmptyItemsMap(),
   itemDrafts: {},
   expertDrafts: {}
 };
-
-function getEffectiveRole() {
-  if (!state.currentUser) return 't1';
-  if (state.currentUser.role === 'coordinator' && state.previewRole) {
-    return state.previewRole;
-  }
-  return state.currentUser.role;
-}
 
 function getOrderedItemIds() {
   return Object.values(state.items)
@@ -224,8 +233,15 @@ function getOrderedItemIds() {
     .map(i => i.id);
 }
 
-function setSyncStatus(status, text) {
-  // Đã ẩn thanh trạng thái đồng bộ trên header theo yêu cầu
+// Lấy dữ liệu đã được dịch giả bấm "Gửi bản dịch" cho phần Tổng hợp T-12 & Hội đồng
+function getSubmittedItemData(roleKey, itemId) {
+  const sub = state.submissions[roleKey];
+  if (!sub || !sub.submitted || !sub.snapshot) return null;
+  return sub.snapshot[itemId] || { text: '', note: '' };
+}
+
+function isRoleSubmitted(roleKey) {
+  return Boolean(state.submissions[roleKey] && state.submissions[roleKey].submitted);
 }
 
 function formatSavedTime(isoString) {
@@ -251,9 +267,12 @@ function getFieldSavedTime(item, field) {
 }
 
 function openConfirmDialog(title, message, onConfirm) {
-  document.getElementById('confirm-title').textContent = title;
-  document.getElementById('confirm-message').textContent = message;
+  const titleEl = document.getElementById('confirm-title');
+  const msgEl = document.getElementById('confirm-message');
   const okBtn = document.getElementById('confirm-ok-btn');
+  if (!titleEl || !msgEl || !okBtn) return;
+  titleEl.textContent = title;
+  msgEl.textContent = message;
   okBtn.onclick = async () => {
     closeModal('confirm-modal');
     if (typeof onConfirm === 'function') {
@@ -264,7 +283,7 @@ function openConfirmDialog(title, message, onConfirm) {
 }
 
 // ============================================================================
-// 4. KHỞI TẠO FIREBASE & ĐĂNG NHẬP EMAIL / MẬT KHẨU (KHÔNG ANONYMOUS)
+// 4. KHỞI TẠO FIREBASE, XÁC THỰC & PHÂN LUỒNG THEO TRANG HTML RIÊNG
 // ============================================================================
 function hideLoadingScreen() {
   const loader = document.getElementById('loading-screen');
@@ -274,16 +293,12 @@ function hideLoadingScreen() {
 function showLoginScreen() {
   hideLoadingScreen();
   const loginEl = document.getElementById('login-screen');
-  const workEl = document.getElementById('workspace-wrapper');
   if (loginEl) loginEl.classList.remove('hidden');
-  if (workEl) workEl.classList.add('hidden');
 }
 
 function showWorkspace() {
   hideLoadingScreen();
-  const loginEl = document.getElementById('login-screen');
   const workEl = document.getElementById('workspace-wrapper');
-  if (loginEl) loginEl.classList.add('hidden');
   if (workEl) workEl.classList.remove('hidden');
   renderAll();
 }
@@ -310,11 +325,11 @@ function initFirebase() {
     db = getFirestore(app);
     isCloudConnected = true;
 
-    // Dự phòng nếu mạng chậm không phản hồi auth sau 6 giây -> vẫn mở màn hình đăng nhập
     let resolvedFirstAuth = false;
     const fallbackTimer = setTimeout(() => {
       if (!resolvedFirstAuth) {
-        showLoginScreen();
+        if (CURRENT_PAGE === 'login') showLoginScreen();
+        else window.location.href = './index.html';
       }
     }, 6000);
 
@@ -328,7 +343,8 @@ function initFirebase() {
         fbUser = null;
         state.currentUser = null;
         stopRealtimeListeners();
-        showLoginScreen();
+        if (CURRENT_PAGE === 'login') showLoginScreen();
+        else window.location.href = './index.html';
         return;
       }
 
@@ -336,23 +352,25 @@ function initFirebase() {
         fbUser = null;
         state.currentUser = null;
         stopRealtimeListeners();
-        showLoginScreen();
+        if (CURRENT_PAGE === 'login') showLoginScreen();
+        else window.location.href = './index.html';
         return;
       }
 
       fbUser = user;
-      const uidEl = document.getElementById('footer-uid');
-      if (uidEl) uidEl.textContent = user.uid;
-
       try {
-        await resolveUserProfileAndBoot(user);
+        await resolveUserProfileAndRoute(user);
       } catch (err) {
         console.error('Lỗi tải hồ sơ người dùng:', err);
-        showLoginScreen();
-        const errBox = document.getElementById('login-error');
-        if (errBox) {
-          errBox.textContent = 'Không thể đọc dữ liệu phân quyền từ Firestore. Vui lòng kiểm tra Firestore Rules.';
-          errBox.classList.remove('hidden');
+        if (CURRENT_PAGE === 'login') {
+          showLoginScreen();
+          const errBox = document.getElementById('login-error');
+          if (errBox) {
+            errBox.textContent = 'Không thể đọc dữ liệu phân quyền từ Firestore. Vui lòng kiểm tra Firestore Rules.';
+            errBox.classList.remove('hidden');
+          }
+        } else {
+          window.location.href = './index.html';
         }
       }
     });
@@ -360,15 +378,10 @@ function initFirebase() {
     console.error('Lỗi khởi tạo Firebase:', err);
     isCloudConnected = false;
     showLoginScreen();
-    const errBox = document.getElementById('login-error');
-    if (errBox) {
-      errBox.textContent = 'Lỗi khởi tạo Firebase: ' + (err.message || err.code || 'Không xác định');
-      errBox.classList.remove('hidden');
-    }
   }
 }
 
-async function resolveUserProfileAndBoot(user) {
+async function resolveUserProfileAndRoute(user) {
   const emailLower = (user.email || '').trim().toLowerCase();
   const snap = await getDocs(getAccountsCol());
   const allAccounts = [];
@@ -378,7 +391,7 @@ async function resolveUserProfileAndBoot(user) {
     a => a.id === user.uid || (a.email && a.email.trim().toLowerCase() === emailLower)
   );
 
-  // Nếu hệ thống chưa có tài khoản nào trong Firestore, tài khoản Email đầu tiên sẽ là Điều phối viên
+  // Tài khoản đầu tiên đăng nhập khi chưa có danh sách sẽ là Điều phối viên
   if (!matched && allAccounts.length === 0) {
     matched = {
       id: user.uid,
@@ -395,23 +408,58 @@ async function resolveUserProfileAndBoot(user) {
 
   if (!matched) {
     await signOut(auth);
-    showLoginScreen();
-    const errBox = document.getElementById('login-error');
-    if (errBox) {
-      errBox.textContent = 'Tài khoản của bạn chưa được Điều phối viên cấp quyền vai trò trong hệ thống.';
-      errBox.classList.remove('hidden');
+    if (CURRENT_PAGE === 'login') {
+      showLoginScreen();
+      const errBox = document.getElementById('login-error');
+      if (errBox) {
+        errBox.textContent = 'Tài khoản của bạn chưa được Điều phối viên cấp quyền vai trò trong hệ thống.';
+        errBox.classList.remove('hidden');
+      }
+    } else {
+      window.location.href = './index.html';
     }
+    return;
+  }
+
+  const userRole = matched.role;
+  const targetPageUrl = ROLE_PAGES[userRole] || './index.html';
+
+  // Nếu đang ở trang đăng nhập (index.html) -> chuyển ngay sang trang HTML của vai trò tương ứng
+  if (CURRENT_PAGE === 'login') {
+    window.location.href = targetPageUrl;
+    return;
+  }
+
+  // Kiểm tra quyền truy cập trang HTML hiện tại (Điều phối viên được phép mở mọi trang)
+  const isCoordinator = userRole === 'coordinator' || userRole === 't12';
+  const hasPageAccess = isCoordinator || CURRENT_PAGE === userRole;
+  if (!hasPageAccess) {
+    window.location.href = targetPageUrl;
     return;
   }
 
   state.accounts = sortAccountsList(allAccounts);
   state.currentUser = matched;
-  state.previewRole = null;
 
-  const cfg = ROLE_CONFIG[matched.role] || ROLE_CONFIG.t1;
-  state.activeTab = cfg.defaultTab;
-  if (cfg.forceForward) state.forwardSubTab = cfg.forceForward;
-  if (cfg.forceBack) state.backSubTab = cfg.forceBack;
+  // Thiết lập tab mặc định tương ứng với trang HTML hiện tại
+  if (CURRENT_PAGE === 'coordinator') {
+    state.activeTab = 'overview';
+  } else if (CURRENT_PAGE === 't1') {
+    state.activeTab = 'forward';
+    state.forwardSubTab = 't1';
+  } else if (CURRENT_PAGE === 't2') {
+    state.activeTab = 'forward';
+    state.forwardSubTab = 't2';
+  } else if (CURRENT_PAGE === 'bt1') {
+    state.activeTab = 'back';
+    state.backSubTab = 'bt1';
+  } else if (CURRENT_PAGE === 'bt2') {
+    state.activeTab = 'back';
+    state.backSubTab = 'bt2';
+  } else if (CURRENT_PAGE === 'expert') {
+    state.activeTab = 'expert';
+  }
+
   state.filterGroup = 'ALL';
   state.searchQuery = '';
   state.currentItemIndex = 0;
@@ -468,7 +516,6 @@ async function handleLoginSubmit(e) {
 async function handleLogout() {
   stopRealtimeListeners();
   state.currentUser = null;
-  state.previewRole = null;
   state.itemDrafts = {};
   state.expertDrafts = {};
   try {
@@ -476,22 +523,7 @@ async function handleLogout() {
   } catch (err) {
     console.error('Sign out error:', err);
   }
-  showLoginScreen();
-  showToast('Đã đăng xuất khỏi tài khoản.', 'info');
-}
-
-function handlePreviewRoleChange(val) {
-  if (!state.currentUser || state.currentUser.role !== 'coordinator') return;
-  state.previewRole = val === 'coordinator' ? null : val;
-  const effRole = getEffectiveRole();
-  const cfg = ROLE_CONFIG[effRole];
-  if (cfg.forceForward) state.forwardSubTab = cfg.forceForward;
-  if (cfg.forceBack) state.backSubTab = cfg.forceBack;
-  if (!cfg.tabs.includes(state.activeTab)) {
-    state.activeTab = cfg.defaultTab;
-  }
-  state.currentItemIndex = 0;
-  renderAll();
+  window.location.href = './index.html';
 }
 
 // ============================================================================
@@ -518,13 +550,10 @@ function startRealtimeListeners() {
         }
       }
     },
-    (err) => {
-      console.error('Accounts snapshot error:', err);
-      setSyncStatus('error');
-    }
+    (err) => console.error('Accounts snapshot error:', err)
   );
 
-  // 2. Lắng nghe toàn bộ các mục (bao gồm các mục thêm mới tùy ý)
+  // 2. Lắng nghe các mục dịch
   const unsubItems = onSnapshot(
     getItemsCol(),
     (snap) => {
@@ -556,15 +585,9 @@ function startRealtimeListeners() {
           };
         }
       });
-      setSyncStatus('saved');
-      if (state.currentUser) {
-        smartRefreshUI();
-      }
+      if (state.currentUser) smartRefreshUI();
     },
-    (err) => {
-      console.error('Items snapshot error:', err);
-      setSyncStatus('error');
-    }
+    (err) => console.error('Items snapshot error:', err)
   );
 
   // 3. Lắng nghe hồ sơ chuyên gia
@@ -581,12 +604,27 @@ function startRealtimeListeners() {
         }
       }
     },
-    (err) => {
-      console.error('Experts snapshot error:', err);
-    }
+    (err) => console.error('Experts snapshot error:', err)
   );
 
-  activeUnsubscribers = [unsubAccounts, unsubItems, unsubExperts];
+  // 4. Lắng nghe trạng thái "Gửi bản dịch" (T1, T2, BT1, BT2)
+  const unsubSubmissions = onSnapshot(
+    getSubmissionsDoc(),
+    (snap) => {
+      const base = createEmptySubmissions();
+      if (snap.exists()) {
+        const data = snap.data();
+        ['t1', 't2', 'bt1', 'bt2'].forEach(k => {
+          if (data[k]) base[k] = { ...base[k], ...data[k] };
+        });
+      }
+      state.submissions = base;
+      if (state.currentUser) smartRefreshUI();
+    },
+    (err) => console.error('Submissions snapshot error:', err)
+  );
+
+  activeUnsubscribers = [unsubAccounts, unsubItems, unsubExperts, unsubSubmissions];
 }
 
 function smartRefreshUI() {
@@ -607,7 +645,7 @@ function smartRefreshUI() {
 }
 
 // ============================================================================
-// 6. QUẢN LÝ BẢN NHÁP & GHI DỮ LIỆU CÓ XÁC NHẬN LÊN FIRESTORE
+// 6. QUẢN LÝ BẢN NHÁP, LƯU TỪNG MỤC & GỬI TOÀN BỘ BẢN DỊCH CHO ĐIỀU PHỐI VIÊN
 // ============================================================================
 function getItemFieldValue(id, field) {
   if (state.itemDrafts[id] && field in state.itemDrafts[id]) {
@@ -678,7 +716,6 @@ function confirmSaveItemDraft(id, afterSave = null) {
     async () => {
       const patch = { ...state.itemDrafts[id] };
       const nowIso = new Date().toISOString();
-      // Ghi nhận thời gian lưu cho từng trường được cập nhật
       const trackedFields = ['t1', 't2', 't12', 'bt1', 'bt2', 'preFinal'];
       trackedFields.forEach(f => {
         if (f in patch || `${f}Note` in patch) {
@@ -688,22 +725,99 @@ function confirmSaveItemDraft(id, afterSave = null) {
       if ('expertNote' in patch) {
         patch.preFinalUpdatedAt = nowIso;
       }
-      setSyncStatus('saving');
       try {
         await setDoc(getItemDoc(id), patch, { merge: true });
         Object.assign(state.items[id], patch);
         delete state.itemDrafts[id];
-        setSyncStatus('saved');
         showToast('Đã lưu thay đổi thành công.', 'success');
-        if (typeof afterSave === 'function') {
-          afterSave();
-        } else {
-          renderAll();
-        }
+        if (typeof afterSave === 'function') afterSave();
+        else renderAll();
       } catch (err) {
         console.error('Error saving item draft:', err);
-        setSyncStatus('error');
         showToast('Lỗi lưu dữ liệu lên Firebase.', 'error');
+      }
+    }
+  );
+}
+
+// Gửi toàn bộ bản dịch (T1, T2, BT1, BT2) sang Điều phối viên -> ghi nhận vào Tổng hợp T-12 / Hội đồng
+function confirmSubmitTranslation(roleKey) {
+  if (!isCloudConnected || !db || !fbUser) {
+    showToast('Chưa kết nối Firebase.', 'error');
+    return;
+  }
+  const noteKey = `${roleKey}Note`;
+  const orderedIds = getOrderedItemIds();
+  const totalCount = orderedIds.length;
+  let completedCount = 0;
+
+  orderedIds.forEach(id => {
+    const val = (getItemFieldValue(id, roleKey) || '').trim();
+    if (val.length > 0) completedCount += 1;
+  });
+
+  if (completedCount === 0) {
+    showToast('Bạn chưa dịch mục nào để gửi cho Điều phối viên.', 'error');
+    return;
+  }
+
+  const labelMap = {
+    t1: 'Dịch xuôi T1',
+    t2: 'Dịch xuôi T2',
+    bt1: 'Dịch ngược BT1',
+    bt2: 'Dịch ngược BT2'
+  };
+  const missingCount = totalCount - completedCount;
+  const extraWarn = missingCount > 0 ? `\nLưu ý: Còn ${missingCount} mục chưa hoàn thành.` : '';
+
+  openConfirmDialog(
+    `Xác nhận gửi bản ${labelMap[roleKey]}`,
+    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch ${roleKey.toUpperCase()} (${completedCount}/${totalCount} mục đã dịch) cho Điều phối viên?${extraWarn}\nSau khi gửi, bản dịch sẽ được ghi nhận vào hệ thống tổng hợp của Điều phối viên.`,
+    async () => {
+      try {
+        const nowIso = new Date().toISOString();
+        const snapshot = {};
+
+        // Lưu các bản nháp còn dang dở của vai trò này lên Firestore trước khi chốt snapshot
+        for (const id of orderedIds) {
+          const textVal = getItemFieldValue(id, roleKey);
+          const noteVal = getItemFieldValue(id, noteKey);
+
+          if (state.itemDrafts[id] && (roleKey in state.itemDrafts[id] || noteKey in state.itemDrafts[id])) {
+            const patch = {
+              [roleKey]: textVal,
+              [noteKey]: noteVal,
+              [`${roleKey}UpdatedAt`]: nowIso
+            };
+            await setDoc(getItemDoc(id), patch, { merge: true });
+            Object.assign(state.items[id], patch);
+            delete state.itemDrafts[id][roleKey];
+            delete state.itemDrafts[id][noteKey];
+            if (Object.keys(state.itemDrafts[id]).length === 0) delete state.itemDrafts[id];
+          }
+
+          snapshot[id] = {
+            text: textVal || '',
+            note: noteVal || ''
+          };
+        }
+
+        const submissionRecord = {
+          submitted: true,
+          submittedAt: nowIso,
+          submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || roleKey.toUpperCase(),
+          completedCount,
+          totalCount,
+          snapshot
+        };
+
+        await setDoc(getSubmissionsDoc(), { [roleKey]: submissionRecord }, { merge: true });
+        state.submissions[roleKey] = submissionRecord;
+        renderAll();
+        showToast(`Đã gửi toàn bộ bản dịch ${roleKey.toUpperCase()} cho Điều phối viên thành công!`, 'success');
+      } catch (err) {
+        console.error('Submit translation error:', err);
+        showToast('Lỗi khi gửi bản dịch lên Firebase.', 'error');
       }
     }
   );
@@ -729,15 +843,12 @@ function setExpertScore(id, score) {
       };
       if (!state.items[id].expertScores) state.items[id].expertScores = {};
       state.items[id].expertScores[memberKey] = scoreEntry;
-      setSyncStatus('saving');
       try {
         await setDoc(getItemDoc(id), { expertScores: { [memberKey]: scoreEntry } }, { merge: true });
-        setSyncStatus('saved');
         renderAll();
         showToast(`Đã lưu điểm ${score} (${rubric.level}) cho mục ${id}.`, 'success');
       } catch (err) {
         console.error('Error saving expert score:', err);
-        setSyncStatus('error');
         showToast('Lỗi lưu điểm đánh giá lên Firebase.', 'error');
       }
     }
@@ -769,17 +880,14 @@ function confirmSaveExpertProfile(roleKey, title) {
     'Xác nhận lưu hồ sơ chuyên gia',
     `Bạn có chắc chắn muốn cập nhật thông tin cho "${title}" lên Firebase?`,
     async () => {
-      setSyncStatus('saving');
       try {
         await setDoc(getExpertsDoc(), { [roleKey]: patch }, { merge: true });
         state.experts[roleKey] = { ...(state.experts[roleKey] || {}), ...patch };
         delete state.expertDrafts[roleKey];
-        setSyncStatus('saved');
         renderAll();
         showToast(`Đã cập nhật hồ sơ ${title}.`, 'success');
       } catch (err) {
         console.error('Error saving expert:', err);
-        setSyncStatus('error');
         showToast('Lỗi lưu hồ sơ chuyên gia lên Firebase.', 'error');
       }
     }
@@ -787,7 +895,7 @@ function confirmSaveExpertProfile(roleKey, title) {
 }
 
 // ============================================================================
-// 7. TÍNH TIẾN ĐỘ & RENDER GIAO DIỆN
+// 7. TÍNH TIẾN ĐỘ & RENDER GIAO DIỆN THEO TRANG
 // ============================================================================
 function calcProgress() {
   const ids = getOrderedItemIds();
@@ -809,8 +917,8 @@ function calcProgress() {
 }
 
 function setActiveTab(tab) {
-  const cfg = ROLE_CONFIG[getEffectiveRole()];
-  if (!cfg.tabs.includes(tab)) return;
+  if (CURRENT_PAGE !== 'coordinator') return;
+  if (!COORDINATOR_TABS.includes(tab)) return;
   state.activeTab = tab;
   state.filterGroup = 'ALL';
   state.searchQuery = '';
@@ -819,85 +927,116 @@ function setActiveTab(tab) {
 }
 
 function renderAll() {
-  if (!state.currentUser) return;
-  const effRole = getEffectiveRole();
-  const cfg = ROLE_CONFIG[effRole];
-  const isCoord = state.currentUser.role === 'coordinator';
-  const isAdminView = effRole === 'coordinator';
+  if (!state.currentUser || CURRENT_PAGE === 'login') return;
 
-  document.getElementById('user-display-name').textContent = state.currentUser.name || state.currentUser.email;
-  document.getElementById('user-display-role').textContent = ROLE_LABELS[state.currentUser.role] || state.currentUser.role;
+  const nameEl = document.getElementById('user-display-name');
+  const roleEl = document.getElementById('user-display-role');
+  if (nameEl) nameEl.textContent = state.currentUser.name || state.currentUser.email;
+  if (roleEl) roleEl.textContent = ROLE_LABELS[state.currentUser.role] || state.currentUser.role;
 
-  // Chỉ Điều phối viên có Sidebar bên trái; các chuyên gia vào thẳng nội dung làm việc
-  const sidebarEl = document.getElementById('coordinator-sidebar');
-  const previewBox = document.getElementById('coordinator-preview-box');
+  // Hiển thị nút quay về trang Điều phối viên nếu Điều phối viên đang mở trang vai trò khác
+  const backCoordLink = document.getElementById('back-to-coordinator-link');
+  if (backCoordLink) {
+    const isCoord = state.currentUser.role === 'coordinator' || state.currentUser.role === 't12';
+    backCoordLink.classList.toggle('hidden', !isCoord);
+  }
 
-  if (isCoord) {
-    sidebarEl.classList.remove('hidden');
-    previewBox.classList.remove('hidden');
-    document.getElementById('preview-role-select').value = state.previewRole || 'coordinator';
+  // Render Sidebar nếu đang ở trang Điều phối viên
+  if (CURRENT_PAGE === 'coordinator') {
+    const tabsEl = document.getElementById('sidebar-tabs');
+    if (tabsEl) {
+      tabsEl.innerHTML = COORDINATOR_TABS.map(t => {
+        const active = state.activeTab === t;
+        return `
+          <button onclick="setActiveTab('${t}')" class="w-full text-left px-3 py-2 text-sm font-semibold rounded-xl transition ${
+            active ? 'bg-sky-500 text-white shadow-sm' : 'text-sky-900 hover:bg-sky-50'
+          }">
+            ${TAB_META[t].label}
+          </button>
+        `;
+      }).join('');
+    }
 
-    document.getElementById('sidebar-tabs').innerHTML = cfg.tabs.map(t => {
-      const active = state.activeTab === t;
-      return `
-        <button onclick="setActiveTab('${t}')" class="w-full text-left px-3 py-2 text-sm font-semibold rounded-xl transition ${
-          active
-            ? 'bg-sky-500 text-white shadow-sm'
-            : 'text-sky-900 hover:bg-sky-50'
-        }">
-          ${TAB_META[t].label}
-        </button>
-      `;
-    }).join('');
-
-    document.getElementById('sidebar-actions').innerHTML = `
-      ${isAdminView ? `
+    const actionsEl = document.getElementById('sidebar-actions');
+    if (actionsEl) {
+      actionsEl.innerHTML = `
         <button onclick="openSourceModal()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-sky-50/60 hover:bg-sky-100 text-sky-900 transition">
           Quản lý mục gốc (EN)
         </button>
-      ` : ''}
-      ${!cfg.blinded ? `
         <button onclick="openPreviewModal()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-sky-50/60 hover:bg-sky-100 text-sky-900 transition">
           Xem trước Pre-final
         </button>
-      ` : ''}
-      <button onclick="openExportModal()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 transition">
-        Xuất / Sao lưu dữ liệu
-      </button>
-      ${!cfg.blinded ? `
+        <button onclick="openExportModal()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 transition">
+          Xuất / Sao lưu dữ liệu
+        </button>
         <button onclick="printFullReport()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 transition">
           In báo cáo PDF
         </button>
-      ` : ''}
-      ${isAdminView ? `
         <button onclick="confirmAction('demo')" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 transition">
           Nạp dữ liệu mẫu
         </button>
         <button onclick="confirmAction('reset')" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 transition">
           Đặt lại dữ liệu dịch
         </button>
-      ` : ''}
-    `;
-  } else {
-    sidebarEl.classList.add('hidden');
+      `;
+    }
   }
 
   const main = document.getElementById('app-content');
-  if (state.activeTab === 'overview') main.innerHTML = renderOverview();
-  else if (state.activeTab === 'accounts') main.innerHTML = renderAccounts();
-  else if (state.activeTab === 'forward') main.innerHTML = renderForward();
-  else if (state.activeTab === 'synthesis') main.innerHTML = renderSynthesis();
-  else if (state.activeTab === 'back') main.innerHTML = renderBack();
-  else if (state.activeTab === 'expert') main.innerHTML = renderExpert();
+  if (!main) return;
+
+  if (CURRENT_PAGE === 't1') main.innerHTML = renderForward('t1');
+  else if (CURRENT_PAGE === 't2') main.innerHTML = renderForward('t2');
+  else if (CURRENT_PAGE === 'bt1') main.innerHTML = renderBack('bt1');
+  else if (CURRENT_PAGE === 'bt2') main.innerHTML = renderBack('bt2');
+  else if (CURRENT_PAGE === 'expert') main.innerHTML = renderExpert();
+  else if (CURRENT_PAGE === 'coordinator') {
+    if (state.activeTab === 'overview') main.innerHTML = renderOverview();
+    else if (state.activeTab === 'accounts') main.innerHTML = renderAccounts();
+    else if (state.activeTab === 'synthesis') main.innerHTML = renderSynthesis();
+    else if (state.activeTab === 'forward') main.innerHTML = renderForward(state.forwardSubTab);
+    else if (state.activeTab === 'back') main.innerHTML = renderBack(state.backSubTab);
+    else if (state.activeTab === 'expert') main.innerHTML = renderExpert();
+  }
+}
+
+function renderSubmissionBadge(roleKey) {
+  const sub = state.submissions[roleKey];
+  if (sub && sub.submitted) {
+    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Đã gửi lúc ${formatSavedTime(sub.submittedAt)}</span>`;
+  }
+  return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200">Chưa gửi cho Điều phối viên</span>`;
 }
 
 function renderOverview() {
   const p = calcProgress();
   const stages = [
-    { step: 'Giai đoạn I', title: 'Dịch xuôi', bars: [{ label: 'Bản T1', val: p.t1, cnt: p.counts.t1 }, { label: 'Bản T2', val: p.t2, cnt: p.counts.t2 }] },
-    { step: 'Giai đoạn II', title: 'Tổng hợp T-12', bars: [{ label: 'Bản T-12', val: p.t12, cnt: p.counts.t12 }] },
-    { step: 'Giai đoạn III', title: 'Dịch ngược', bars: [{ label: 'Bản BT1', val: p.bt1, cnt: p.counts.bt1 }, { label: 'Bản BT2', val: p.bt2, cnt: p.counts.bt2 }] },
-    { step: 'Giai đoạn IV', title: 'Hội đồng', bars: [{ label: 'Pre-final', val: p.preFinal, cnt: p.counts.preFinal }] }
+    {
+      step: 'Giai đoạn I',
+      title: 'Dịch xuôi',
+      bars: [
+        { label: 'Bản T1', val: p.t1, cnt: p.counts.t1, subKey: 't1' },
+        { label: 'Bản T2', val: p.t2, cnt: p.counts.t2, subKey: 't2' }
+      ]
+    },
+    {
+      step: 'Giai đoạn II',
+      title: 'Tổng hợp T-12',
+      bars: [{ label: 'Bản T-12', val: p.t12, cnt: p.counts.t12 }]
+    },
+    {
+      step: 'Giai đoạn III',
+      title: 'Dịch ngược',
+      bars: [
+        { label: 'Bản BT1', val: p.bt1, cnt: p.counts.bt1, subKey: 'bt1' },
+        { label: 'Bản BT2', val: p.bt2, cnt: p.counts.bt2, subKey: 'bt2' }
+      ]
+    },
+    {
+      step: 'Giai đoạn IV',
+      title: 'Hội đồng',
+      bars: [{ label: 'Pre-final', val: p.preFinal, cnt: p.counts.preFinal }]
+    }
   ];
 
   const expertRoles = [
@@ -918,16 +1057,23 @@ function renderOverview() {
               <span class="text-xs font-bold uppercase tracking-wider text-sky-600">${s.step}</span>
               <h3 class="font-bold text-base text-sky-950 mt-0.5">${s.title}</h3>
             </div>
-            <div class="space-y-2 pt-1.5 border-t border-sky-50">
+            <div class="space-y-2.5 pt-1.5 border-t border-sky-50">
               ${s.bars.map(b => `
-                <div>
-                  <div class="flex justify-between text-xs font-medium mb-1">
+                <div class="space-y-1">
+                  <div class="flex justify-between text-xs font-medium">
                     <span class="text-slate-600">${b.label}</span>
                     <span class="text-sky-900 font-semibold">${b.val}% (${b.cnt}/${p.total})</span>
                   </div>
                   <div class="w-full h-2 bg-sky-100 rounded-full overflow-hidden">
                     <div class="h-full bg-sky-500 rounded-full transition-all duration-300" style="width: ${b.val}%"></div>
                   </div>
+                  ${b.subKey ? `
+                    <div class="text-[11px] font-medium ${isRoleSubmitted(b.subKey) ? 'text-emerald-700' : 'text-amber-700'}">
+                      ${isRoleSubmitted(b.subKey)
+                        ? `✓ Đã gửi (${formatSavedTime(state.submissions[b.subKey].submittedAt)})`
+                        : '○ Chưa bấm Gửi bản dịch'}
+                    </div>
+                  ` : ''}
                 </div>
               `).join('')}
             </div>
@@ -1059,12 +1205,8 @@ function renderSaveActionBar(itemId, savedTime = '') {
   `;
 }
 
-function renderForward() {
-  const effRole = getEffectiveRole();
-  const showItemMeta = effRole === 'coordinator';
-  const isLockedT1 = effRole === 't1';
-  const isLockedT2 = effRole === 't2';
-  const activeT = isLockedT1 ? 't1' : (isLockedT2 ? 't2' : state.forwardSubTab);
+function renderForward(activeT = 't1') {
+  const showItemMeta = CURRENT_PAGE === 'coordinator';
   const noteField = activeT === 't1' ? 't1Note' : 't2Note';
   const p = calcProgress();
   const filteredIds = getFilteredItemIds(activeT);
@@ -1072,22 +1214,27 @@ function renderForward() {
   const currentId = filteredIds[safeIndex];
   const item = currentId ? state.items[currentId] : null;
   const savedTime = getFieldSavedTime(item, activeT);
+  const submitted = isRoleSubmitted(activeT);
 
   return `
     <div class="space-y-4">
       <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 flex-wrap">
-          <h2 class="text-lg font-bold text-sky-950">Giai đoạn I: Dịch xuôi (${activeT.toUpperCase()})</h2>
+          <h2 class="text-lg font-bold text-sky-950">Dịch xuôi (${activeT.toUpperCase()})</h2>
           <span class="px-2.5 py-0.5 text-sm font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
             ${p.counts[activeT]}/${p.total} (${p[activeT]}%)
           </span>
+          ${renderSubmissionBadge(activeT)}
         </div>
-        ${(!isLockedT1 && !isLockedT2) ? `
-          <div class="flex items-center gap-1.5">
-            <button onclick="switchForwardSubTab('t1')" class="px-3.5 py-1.5 text-sm font-semibold rounded-xl transition ${activeT === 't1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T1</button>
-            <button onclick="switchForwardSubTab('t2')" class="px-3.5 py-1.5 text-sm font-semibold rounded-xl transition ${activeT === 't2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T2</button>
-          </div>
-        ` : ''}
+        <div class="flex items-center gap-2 flex-wrap">
+          ${CURRENT_PAGE === 'coordinator' ? `
+            <button onclick="switchForwardSubTab('t1')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeT === 't1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T1</button>
+            <button onclick="switchForwardSubTab('t2')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeT === 't2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T2</button>
+          ` : ''}
+          <button type="button" onclick="confirmSubmitTranslation('${activeT}')" class="px-4 py-2 text-sm font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+            ${submitted ? 'Gửi lại bản dịch' : 'Gửi bản dịch'}
+          </button>
+        </div>
       </div>
 
       ${renderFilterBar(activeT)}
@@ -1135,7 +1282,6 @@ function renderForward() {
 }
 
 function renderSynthesis() {
-  const showItemMeta = getEffectiveRole() === 'coordinator';
   const p = calcProgress();
   const filteredIds = getFilteredItemIds('t12');
   const safeIndex = clampItemIndex(filteredIds.length);
@@ -1143,20 +1289,28 @@ function renderSynthesis() {
   const item = currentId ? state.items[currentId] : null;
   const savedTime = getFieldSavedTime(item, 't12');
 
+  const t1Submitted = isRoleSubmitted('t1');
+  const t2Submitted = isRoleSubmitted('t2');
+  const t1Data = item ? getSubmittedItemData('t1', item.id) : null;
+  const t2Data = item ? getSubmittedItemData('t2', item.id) : null;
+
   return `
     <div class="space-y-4">
       <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 flex-wrap">
-          <h2 class="text-lg font-bold text-sky-950">Giai đoạn II: Tổng hợp T-12</h2>
+          <h2 class="text-lg font-bold text-sky-950">Tổng hợp T-12</h2>
           <span class="px-2.5 py-0.5 text-sm font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
             ${p.counts.t12}/${p.total} (${p.t12}%)
           </span>
         </div>
-        ${(p.t1 < 100 || p.t2 < 100) ? `
-          <span class="text-sm text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-            T1: ${p.counts.t1}/${p.total} • T2: ${p.counts.t2}/${p.total}
+        <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+          <span class="px-2.5 py-1 rounded-lg border ${t1Submitted ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}">
+            T1: ${t1Submitted ? `Đã gửi (${state.submissions.t1.completedCount}/${state.submissions.t1.totalCount})` : 'Chưa gửi'}
           </span>
-        ` : ''}
+          <span class="px-2.5 py-1 rounded-lg border ${t2Submitted ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}">
+            T2: ${t2Submitted ? `Đã gửi (${state.submissions.t2.completedCount}/${state.submissions.t2.totalCount})` : 'Chưa gửi'}
+          </span>
+        </div>
       </div>
 
       ${renderFilterBar('t12')}
@@ -1168,12 +1322,10 @@ function renderSynthesis() {
 
         <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2">
-            ${showItemMeta ? `
-              <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
-                <span class="text-sm font-medium text-sky-700">${item.groupLabel}</span>
-              </div>
-            ` : '<div></div>'}
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+              <span class="text-sm font-medium text-sky-700">${item.groupLabel}</span>
+            </div>
             <div class="flex items-center gap-2 flex-wrap">
               ${savedTime ? `<span class="text-xs font-medium text-slate-500">Lưu lúc ${savedTime}</span>` : ''}
               ${(item.t12 || '').trim() ? '<span class="text-sm font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã tổng hợp</span>' : '<span class="text-sm font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa tổng hợp</span>'}
@@ -1184,19 +1336,27 @@ function renderSynthesis() {
             <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
               <div class="flex items-center justify-between mb-1">
                 <span class="text-sm font-bold text-sky-900">Bản T1</span>
-                <button onclick="copyToField('${item.id}', 't1', 't12')" class="text-xs font-semibold text-sky-700 hover:underline">Chép sang T-12 →</button>
+                ${t1Submitted && t1Data && t1Data.text ? `<button onclick="copySubmittedToField('${item.id}', 't1', 't12')" class="text-xs font-semibold text-sky-700 hover:underline">Chép sang T-12 →</button>` : ''}
               </div>
-              <p class="text-base text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Chưa có dữ liệu T1</em>'}</p>
-              ${item.t1Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-100"><strong>Ghi chú T1:</strong> ${escapeHtml(item.t1Note)}</p>` : ''}
+              <p class="text-base text-slate-800">
+                ${!t1Submitted
+                  ? '<em class="text-amber-700">Dịch giả T1 chưa bấm "Gửi bản dịch".</em>'
+                  : (t1Data && t1Data.text ? escapeHtml(t1Data.text) : '<em class="text-slate-400">Trống</em>')}
+              </p>
+              ${t1Submitted && t1Data && t1Data.note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-100"><strong>Ghi chú T1:</strong> ${escapeHtml(t1Data.note)}</p>` : ''}
             </div>
 
             <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200">
               <div class="flex items-center justify-between mb-1">
                 <span class="text-sm font-bold text-blue-900">Bản T2</span>
-                <button onclick="copyToField('${item.id}', 't2', 't12')" class="text-xs font-semibold text-blue-700 hover:underline">Chép sang T-12 →</button>
+                ${t2Submitted && t2Data && t2Data.text ? `<button onclick="copySubmittedToField('${item.id}', 't2', 't12')" class="text-xs font-semibold text-blue-700 hover:underline">Chép sang T-12 →</button>` : ''}
               </div>
-              <p class="text-base text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Chưa có dữ liệu T2</em>'}</p>
-              ${item.t2Note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-blue-100"><strong>Ghi chú T2:</strong> ${escapeHtml(item.t2Note)}</p>` : ''}
+              <p class="text-base text-slate-800">
+                ${!t2Submitted
+                  ? '<em class="text-amber-700">Dịch giả T2 chưa bấm "Gửi bản dịch".</em>'
+                  : (t2Data && t2Data.text ? escapeHtml(t2Data.text) : '<em class="text-slate-400">Trống</em>')}
+              </p>
+              ${t2Submitted && t2Data && t2Data.note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-blue-100"><strong>Ghi chú T2:</strong> ${escapeHtml(t2Data.note)}</p>` : ''}
             </div>
           </div>
 
@@ -1223,12 +1383,8 @@ function renderSynthesis() {
   `;
 }
 
-function renderBack() {
-  const effRole = getEffectiveRole();
-  const showItemMeta = effRole === 'coordinator';
-  const isLockedBT1 = effRole === 'bt1';
-  const isLockedBT2 = effRole === 'bt2';
-  const activeBT = isLockedBT1 ? 'bt1' : (isLockedBT2 ? 'bt2' : state.backSubTab);
+function renderBack(activeBT = 'bt1') {
+  const showItemMeta = CURRENT_PAGE === 'coordinator';
   const noteField = activeBT === 'bt1' ? 'bt1Note' : 'bt2Note';
   const p = calcProgress();
   const filteredIds = getFilteredItemIds(activeBT);
@@ -1236,22 +1392,27 @@ function renderBack() {
   const currentId = filteredIds[safeIndex];
   const item = currentId ? state.items[currentId] : null;
   const savedTime = getFieldSavedTime(item, activeBT);
+  const submitted = isRoleSubmitted(activeBT);
 
   return `
     <div class="space-y-4">
       <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 flex-wrap">
-          <h2 class="text-lg font-bold text-sky-950">Giai đoạn III: Dịch ngược (${activeBT.toUpperCase()})</h2>
+          <h2 class="text-lg font-bold text-sky-950">Dịch ngược (${activeBT.toUpperCase()})</h2>
           <span class="px-2.5 py-0.5 text-sm font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
             ${p.counts[activeBT]}/${p.total} (${p[activeBT]}%)
           </span>
+          ${renderSubmissionBadge(activeBT)}
         </div>
-        ${(!isLockedBT1 && !isLockedBT2) ? `
-          <div class="flex items-center gap-1.5">
-            <button onclick="switchBackSubTab('bt1')" class="px-3.5 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT1</button>
-            <button onclick="switchBackSubTab('bt2')" class="px-3.5 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT2</button>
-          </div>
-        ` : ''}
+        <div class="flex items-center gap-2 flex-wrap">
+          ${CURRENT_PAGE === 'coordinator' ? `
+            <button onclick="switchBackSubTab('bt1')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT1</button>
+            <button onclick="switchBackSubTab('bt2')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT2</button>
+          ` : ''}
+          <button type="button" onclick="confirmSubmitTranslation('${activeBT}')" class="px-4 py-2 text-sm font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+            ${submitted ? 'Gửi lại bản dịch' : 'Gửi bản dịch'}
+          </button>
+        </div>
       </div>
 
       ${renderFilterBar(activeBT)}
@@ -1301,7 +1462,7 @@ function renderBack() {
 }
 
 function renderExpert() {
-  const showItemMeta = getEffectiveRole() === 'coordinator';
+  const showItemMeta = CURRENT_PAGE === 'coordinator';
   const p = calcProgress();
   const filteredIds = getFilteredItemIds('preFinal');
   const safeIndex = clampItemIndex(filteredIds.length);
@@ -1315,11 +1476,16 @@ function renderExpert() {
     ? (allScores.reduce((sum, [, v]) => sum + Number(v.score || 0), 0) / allScores.length).toFixed(2)
     : null;
 
+  const t1Data = item ? getSubmittedItemData('t1', item.id) : null;
+  const t2Data = item ? getSubmittedItemData('t2', item.id) : null;
+  const bt1Data = item ? getSubmittedItemData('bt1', item.id) : null;
+  const bt2Data = item ? getSubmittedItemData('bt2', item.id) : null;
+
   return `
     <div class="space-y-4">
       <div class="bg-white rounded-2xl px-5 py-3.5 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5 flex-wrap">
-          <h2 class="text-lg font-bold text-sky-950">Giai đoạn IV: Hội đồng Chuyên gia</h2>
+          <h2 class="text-lg font-bold text-sky-950">Hội đồng Chuyên gia</h2>
           <span class="px-2.5 py-0.5 text-sm font-bold rounded-full bg-sky-100 text-sky-800 border border-sky-200">
             ${p.counts.preFinal}/${p.total} (${p.preFinal}%)
           </span>
@@ -1353,19 +1519,19 @@ function renderExpert() {
           <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-sm">
             <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
               <div class="font-bold text-blue-800 mb-0.5">T1 (VI)</div>
-              <div class="text-slate-800">${item.t1 ? escapeHtml(item.t1) : '<em class="text-slate-400">Trống</em>'}</div>
+              <div class="text-slate-800">${!isRoleSubmitted('t1') ? '<em class="text-amber-700">Chưa gửi</em>' : (t1Data && t1Data.text ? escapeHtml(t1Data.text) : '<em class="text-slate-400">Trống</em>')}</div>
             </div>
             <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
               <div class="font-bold text-blue-800 mb-0.5">T2 (VI)</div>
-              <div class="text-slate-800">${item.t2 ? escapeHtml(item.t2) : '<em class="text-slate-400">Trống</em>'}</div>
+              <div class="text-slate-800">${!isRoleSubmitted('t2') ? '<em class="text-amber-700">Chưa gửi</em>' : (t2Data && t2Data.text ? escapeHtml(t2Data.text) : '<em class="text-slate-400">Trống</em>')}</div>
             </div>
             <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
               <div class="font-bold text-amber-900 mb-0.5">BT1 (EN)</div>
-              <div class="text-slate-800">${item.bt1 ? escapeHtml(item.bt1) : '<em class="text-slate-400">Trống</em>'}</div>
+              <div class="text-slate-800">${!isRoleSubmitted('bt1') ? '<em class="text-amber-700">Chưa gửi</em>' : (bt1Data && bt1Data.text ? escapeHtml(bt1Data.text) : '<em class="text-slate-400">Trống</em>')}</div>
             </div>
             <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
               <div class="font-bold text-amber-900 mb-0.5">BT2 (EN)</div>
-              <div class="text-slate-800">${item.bt2 ? escapeHtml(item.bt2) : '<em class="text-slate-400">Trống</em>'}</div>
+              <div class="text-slate-800">${!isRoleSubmitted('bt2') ? '<em class="text-amber-700">Chưa gửi</em>' : (bt2Data && bt2Data.text ? escapeHtml(bt2Data.text) : '<em class="text-slate-400">Trống</em>')}</div>
             </div>
             <div class="p-3 rounded-xl bg-sky-100/60 border border-sky-200 md:col-span-2">
               <div class="font-bold text-sky-900 mb-0.5">Tổng hợp T-12 (VI)</div>
@@ -1435,7 +1601,7 @@ function renderExpert() {
 }
 
 // ============================================================================
-// 7B. THANH ĐIỀU HƯỚNG TỪNG MỤC (TRƯỚC / SAU & CHỌN NHANH)
+// 7B. THANH ĐIỀU HƯỚNG TỪNG MỤC & BỘ LỌC
 // ============================================================================
 function clampItemIndex(total) {
   if (total <= 0) {
@@ -1549,8 +1715,7 @@ function renderFilterBar(targetField) {
 
 function getFilteredItemIds(targetField) {
   const q = (state.searchQuery || '').trim().toLowerCase();
-  const effRole = getEffectiveRole();
-  const isBackRole = effRole === 'bt1' || effRole === 'bt2';
+  const isBackPage = CURRENT_PAGE === 'bt1' || CURRENT_PAGE === 'bt2';
 
   return getOrderedItemIds().filter(id => {
     const item = state.items[id];
@@ -1560,7 +1725,7 @@ function getFilteredItemIds(targetField) {
     if (!matchGroup) return false;
     if (!q) return true;
 
-    if (isBackRole) {
+    if (isBackPage) {
       return item.id.toLowerCase().includes(q) ||
              (item.t12 || '').toLowerCase().includes(q) ||
              (item[targetField] || '').toLowerCase().includes(q);
@@ -1579,6 +1744,37 @@ function switchBackSubTab(sub) { state.backSubTab = sub; state.currentItemIndex 
 function setFilter(f) { state.filterGroup = f; state.currentItemIndex = 0; renderAll(); }
 function setSearchQuery(q) { state.searchQuery = q; state.currentItemIndex = 0; renderAll(); }
 
+function copySubmittedToField(id, fromRoleKey, toField) {
+  const subData = getSubmittedItemData(fromRoleKey, id);
+  const val = (subData && subData.text) || '';
+  if (!val.trim()) {
+    showToast('Nguồn sao chép đang trống!', 'error');
+    return;
+  }
+  openConfirmDialog(
+    'Xác nhận sao chép nội dung',
+    `Bạn có chắc chắn muốn sao chép "${val}" sang ${toField.toUpperCase()}?`,
+    async () => {
+      if (!isCloudConnected || !db || !fbUser) {
+        showToast('Chưa kết nối Firebase.', 'error');
+        return;
+      }
+      try {
+        const nowIso = new Date().toISOString();
+        const patch = { [toField]: val, [`${toField}UpdatedAt`]: nowIso };
+        await setDoc(getItemDoc(id), patch, { merge: true });
+        Object.assign(state.items[id], patch);
+        if (state.itemDrafts[id]) delete state.itemDrafts[id][toField];
+        renderAll();
+        showToast(`Đã sao chép từ ${fromRoleKey.toUpperCase()} sang ${toField.toUpperCase()}.`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Lỗi khi lưu lên Firebase.', 'error');
+      }
+    }
+  );
+}
+
 function copyToField(id, fromField, toField) {
   const val = state.items[id][fromField] || '';
   if (!val.trim()) {
@@ -1587,25 +1783,22 @@ function copyToField(id, fromField, toField) {
   }
   openConfirmDialog(
     'Xác nhận sao chép nội dung',
-    `Bạn có chắc chắn muốn sao chép nội dung từ ${fromField.toUpperCase()} sang ${toField.toUpperCase()}?`,
+    `Bạn có chắc chắn muốn sao chép "${val}" sang ${toField.toUpperCase()}?`,
     async () => {
       if (!isCloudConnected || !db || !fbUser) {
         showToast('Chưa kết nối Firebase.', 'error');
         return;
       }
-      setSyncStatus('saving');
       try {
         const nowIso = new Date().toISOString();
         const patch = { [toField]: val, [`${toField}UpdatedAt`]: nowIso };
         await setDoc(getItemDoc(id), patch, { merge: true });
         Object.assign(state.items[id], patch);
         if (state.itemDrafts[id]) delete state.itemDrafts[id][toField];
-        setSyncStatus('saved');
         renderAll();
         showToast(`Đã sao chép từ ${fromField.toUpperCase()} sang ${toField.toUpperCase()}.`, 'success');
       } catch (err) {
         console.error(err);
-        setSyncStatus('error');
         showToast('Lỗi khi lưu lên Firebase.', 'error');
       }
     }
@@ -1663,7 +1856,6 @@ async function saveAccountForm(e) {
 
       if (isCloudConnected && db && fbUser) {
         try {
-          setSyncStatus('saving');
           await setDoc(getAccountDoc(id), accData, { merge: true });
           const expKey = accData.role === 'expert' ? 'chair' : accData.role;
           if (state.experts[expKey]) {
@@ -1676,7 +1868,6 @@ async function saveAccountForm(e) {
               }
             }, { merge: true });
           }
-          setSyncStatus('saved');
         } catch (err) {
           console.error('Error saving account:', err);
           showToast('Lỗi khi lưu thông tin tài khoản lên Firestore.', 'error');
@@ -1711,7 +1902,8 @@ function confirmDeleteAccount(accId) {
 function copyInviteInfo(accId) {
   const acc = state.accounts.find(a => a.id === accId);
   if (!acc) return;
-  const text = `Mời tham gia Chuyển ngữ - Back Pain Attitudes Questionnaire\n- Chuyên gia: ${acc.name}\n- Vai trò: ${ROLE_LABELS[acc.role]}\n- Email đăng nhập: ${acc.email}\n- Đường dẫn: ${window.location.href}`;
+  const baseUrl = window.location.href.replace(/[^/]*$/, '');
+  const text = `Mời tham gia Chuyển ngữ - Back Pain Attitudes Questionnaire\n- Chuyên gia: ${acc.name}\n- Vai trò: ${ROLE_LABELS[acc.role]}\n- Email đăng nhập: ${acc.email}\n- Đường dẫn: ${baseUrl}index.html`;
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.style.position = 'fixed';
@@ -1742,6 +1934,7 @@ function closeModal(id) {
 
 function openSourceModal() {
   const body = document.getElementById('source-modal-body');
+  if (!body) return;
   const orderedIds = getOrderedItemIds();
   body.innerHTML = orderedIds.map((id, idx) => {
     const item = state.items[id];
@@ -1761,7 +1954,6 @@ function saveSourceItems() {
     'Xác nhận lưu danh sách mục gốc',
     'Bạn có chắc chắn muốn lưu các thay đổi cho danh sách mục gốc?',
     async () => {
-      setSyncStatus('saving');
       for (const inp of inputs) {
         const id = inp.getAttribute('data-source-id');
         const val = inp.value.trim();
@@ -1772,7 +1964,6 @@ function saveSourceItems() {
           }
         }
       }
-      setSyncStatus('saved');
       closeModal('source-modal');
       renderAll();
       showToast('Đã cập nhật danh sách mục gốc.', 'success');
@@ -1781,10 +1972,6 @@ function saveSourceItems() {
 }
 
 function openExportModal() {
-  const isBlinded = ROLE_CONFIG[getEffectiveRole()].blinded;
-  document.getElementById('btn-export-all-json').classList.toggle('hidden', isBlinded);
-  document.getElementById('import-json-section').classList.toggle('hidden', isBlinded);
-  document.getElementById('export-csv-section').classList.toggle('hidden', isBlinded);
   openModal('export-modal');
 }
 
@@ -1801,8 +1988,6 @@ function buildPreFinalHTML() {
     { secId: 'SEC_3', items: ['ITEM_5', 'ITEM_6'] },
     { secId: 'SEC_4', items: ['ITEM_7', 'ITEM_8', 'ITEM_9', 'ITEM_10'] }
   ];
-
-  const customIds = getOrderedItemIds().filter(id => !DEFAULT_SOURCE_ITEMS.some(d => d.id === id));
 
   return `
     <div class="bg-white p-6 sm:p-8 rounded-xl border border-sky-200 shadow-sm max-w-3xl mx-auto text-slate-900 space-y-5">
@@ -1843,15 +2028,6 @@ function buildPreFinalHTML() {
         </div>
       `).join('')}
 
-      ${customIds.length > 0 ? `
-        <div class="space-y-2">
-          <div class="bg-sky-50 px-3 py-1.5 font-bold text-xs uppercase tracking-wide text-sky-950 rounded">Mục bổ sung</div>
-          <ul class="list-disc pl-5 text-xs space-y-1">
-            ${customIds.map(id => `<li>${getTxt(id)}</li>`).join('')}
-          </ul>
-        </div>
-      ` : ''}
-
       <div class="pt-3 border-t border-slate-200 text-[11px] text-slate-500 italic">
         ${getTxt('ATTRIBUTION')}
       </div>
@@ -1860,40 +2036,24 @@ function buildPreFinalHTML() {
 }
 
 function openPreviewModal() {
-  document.getElementById('preview-modal-body').innerHTML = buildPreFinalHTML();
+  const body = document.getElementById('preview-modal-body');
+  if (body) body.innerHTML = buildPreFinalHTML();
   openModal('preview-modal');
 }
 
 function exportJSON(scope) {
-  const effRole = getEffectiveRole();
-  const payload = { exportedAt: new Date().toISOString(), scope, role: effRole };
-  if (scope === 'all' && !ROLE_CONFIG[effRole].blinded) {
-    payload.experts = state.experts;
-    payload.items = state.items;
-  } else {
-    const roleFields = {
-      t1: ['t1', 't1Note'],
-      t2: ['t2', 't2Note'],
-      t12: ['t12', 't12Note'],
-      bt1: ['bt1', 'bt1Note'],
-      bt2: ['bt2', 'bt2Note'],
-      expert: ['expertScores', 'preFinal', 'expertNote']
-    }[effRole] || [];
-
-    payload.experts = {};
-    if (state.experts[effRole]) payload.experts[effRole] = state.experts[effRole];
-    payload.items = {};
-    getOrderedItemIds().forEach(id => {
-      payload.items[id] = {};
-      roleFields.forEach(f => { payload.items[id][f] = state.items[id][f]; });
-    });
-  }
-
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    scope,
+    experts: state.experts,
+    submissions: state.submissions,
+    items: state.items
+  };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Beaton_BackPAQ10_${scope === 'all' ? 'FULL' : effRole.toUpperCase()}_${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `Beaton_BackPAQ10_FULL_${new Date().toISOString().slice(0, 10)}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1913,7 +2073,6 @@ function handleImportJSON(event) {
         'Bạn có chắc chắn muốn gộp dữ liệu từ tệp JSON này lên Firebase?',
         async () => {
           let mergedCount = 0;
-          setSyncStatus('saving');
 
           if (data.experts) {
             const expUpdate = {};
@@ -1930,6 +2089,10 @@ function handleImportJSON(event) {
             if (isCloudConnected && db && fbUser) {
               await setDoc(getExpertsDoc(), expUpdate, { merge: true });
             }
+          }
+
+          if (data.submissions && isCloudConnected && db && fbUser) {
+            await setDoc(getSubmissionsDoc(), data.submissions, { merge: true });
           }
 
           if (data.items) {
@@ -1955,7 +2118,6 @@ function handleImportJSON(event) {
             }
           }
 
-          setSyncStatus('saved');
           renderAll();
           closeModal('export-modal');
           showToast(`Đã gộp ${mergedCount} trường dữ liệu lên Firebase.`, 'success');
@@ -1980,12 +2142,20 @@ function exportCSV() {
   const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
   const rows = getOrderedItemIds().map(id => {
     const i = state.items[id];
+    const t1Sub = getSubmittedItemData('t1', id);
+    const t2Sub = getSubmittedItemData('t2', id);
+    const bt1Sub = getSubmittedItemData('bt1', id);
+    const bt2Sub = getSubmittedItemData('bt2', id);
     const scores = Object.values(i.expertScores || {});
     const avg = scores.length ? (scores.reduce((s, x) => s + Number(x.score || 0), 0) / scores.length).toFixed(2) : '';
     const detail = scores.map(x => `${x.name}: ${x.score}`).join('; ');
     return [
-      i.id, i.groupLabel, i.source, i.t1, i.t1Note, i.t2, i.t2Note,
-      i.t12, i.t12Note, i.bt1, i.bt1Note, i.bt2, i.bt2Note,
+      i.id, i.groupLabel, i.source,
+      t1Sub ? t1Sub.text : '', t1Sub ? t1Sub.note : '',
+      t2Sub ? t2Sub.text : '', t2Sub ? t2Sub.note : '',
+      i.t12, i.t12Note,
+      bt1Sub ? bt1Sub.text : '', bt1Sub ? bt1Sub.note : '',
+      bt2Sub ? bt2Sub.text : '', bt2Sub ? bt2Sub.note : '',
       avg, detail,
       i.preFinal, i.expertNote
     ].map(esc).join(',');
@@ -2006,6 +2176,7 @@ function exportCSV() {
 
 function printFullReport() {
   const printEl = document.getElementById('print-area');
+  if (!printEl) return;
   const expRows = Object.entries(state.experts).map(([k, v]) => `
     <tr>
       <td class="font-bold uppercase">${k}</td>
@@ -2019,15 +2190,19 @@ function printFullReport() {
 
   const itemRows = getOrderedItemIds().map(id => {
     const i = state.items[id];
+    const t1Sub = getSubmittedItemData('t1', id);
+    const t2Sub = getSubmittedItemData('t2', id);
+    const bt1Sub = getSubmittedItemData('bt1', id);
+    const bt2Sub = getSubmittedItemData('bt2', id);
     return `
       <tr>
         <td class="font-bold">${i.id}</td>
         <td>${escapeHtml(i.source)}</td>
-        <td>${escapeHtml(i.t1)}</td>
-        <td>${escapeHtml(i.t2)}</td>
+        <td>${escapeHtml(t1Sub ? t1Sub.text : '')}</td>
+        <td>${escapeHtml(t2Sub ? t2Sub.text : '')}</td>
         <td class="font-semibold">${escapeHtml(i.t12)}</td>
-        <td>${escapeHtml(i.bt1)}</td>
-        <td>${escapeHtml(i.bt2)}</td>
+        <td>${escapeHtml(bt1Sub ? bt1Sub.text : '')}</td>
+        <td>${escapeHtml(bt2Sub ? bt2Sub.text : '')}</td>
         <td class="font-bold">${escapeHtml(i.preFinal)}</td>
       </tr>
     `;
@@ -2067,7 +2242,9 @@ function printFullReport() {
 }
 
 function printPreFinalOnly() {
-  document.getElementById('print-area').innerHTML = buildPreFinalHTML();
+  const printEl = document.getElementById('print-area');
+  if (!printEl) return;
+  printEl.innerHTML = buildPreFinalHTML();
   window.print();
 }
 
@@ -2081,16 +2258,16 @@ function confirmAction(type) {
   } else {
     openConfirmDialog(
       'Xác nhận đặt lại toàn bộ dữ liệu dịch',
-      'Toàn bộ dữ liệu dịch trên Firebase sẽ bị xóa trắng về trạng thái ban đầu (tài khoản vẫn được giữ nguyên). Bạn có chắc chắn?',
+      'Toàn bộ dữ liệu dịch và trạng thái gửi bản dịch trên Firebase sẽ bị xóa trắng về trạng thái ban đầu (tài khoản vẫn được giữ nguyên). Bạn có chắc chắn?',
       async () => {
         state.items = createEmptyItemsMap();
+        state.submissions = createEmptySubmissions();
         state.itemDrafts = {};
         if (isCloudConnected && db && fbUser) {
-          setSyncStatus('saving');
           for (const meta of DEFAULT_SOURCE_ITEMS) {
             await setDoc(getItemDoc(meta.id), state.items[meta.id]);
           }
-          setSyncStatus('saved');
+          await setDoc(getSubmissionsDoc(), state.submissions);
         }
         renderAll();
         showToast('Đã đặt lại dữ liệu dịch về trạng thái ban đầu.', 'info');
@@ -2110,7 +2287,7 @@ async function loadDemoData() {
     ITEM_1:  { t1: '1. Lưng của bạn rất dễ bị chấn thương', t1Note: 'Dùng từ chấn thương sát nghĩa y khoa', t2: '1. Lưng rất dễ bị tổn thương', t2Note: 'Tổn thương dễ hiểu hơn với người dân', t12: '1. Lưng của bạn rất dễ bị tổn thương', t12Note: 'Chọn "tổn thương" vì bao quát và dễ hiểu hơn', bt1: '1. Your back is very easy to injure', bt2: '1. It is easy to hurt your back', preFinal: '1. Lưng của bạn rất dễ bị tổn thương', expertNote: 'Phù hợp ngữ nghĩa và văn hóa.' }
   };
 
-  setSyncStatus('saving');
+  const nowIso = new Date().toISOString();
   for (const id of Object.keys(demoSamples)) {
     if (state.items[id]) {
       Object.assign(state.items[id], demoSamples[id]);
@@ -2119,7 +2296,28 @@ async function loadDemoData() {
       }
     }
   }
-  setSyncStatus('saved');
+
+  // Tạo trạng thái đã gửi bản dịch mẫu cho T1, T2, BT1, BT2
+  const demoSubs = createEmptySubmissions();
+  ['t1', 't2', 'bt1', 'bt2'].forEach(rk => {
+    const snap = {};
+    getOrderedItemIds().forEach(id => {
+      snap[id] = { text: state.items[id][rk] || '', note: state.items[id][`${rk}Note`] || '' };
+    });
+    demoSubs[rk] = {
+      submitted: true,
+      submittedAt: nowIso,
+      submittedBy: 'Dữ liệu mẫu',
+      completedCount: Object.keys(demoSamples).length,
+      totalCount: getOrderedItemIds().length,
+      snapshot: snap
+    };
+  });
+  state.submissions = demoSubs;
+  if (isCloudConnected && db && fbUser) {
+    await setDoc(getSubmissionsDoc(), demoSubs, { merge: true });
+  }
+
   renderAll();
   showToast('Đã nạp dữ liệu mẫu lên Firebase thành công!', 'success');
 }
@@ -2162,7 +2360,6 @@ function showToast(message, type = 'info') {
 Object.assign(window, {
   handleLoginSubmit,
   handleLogout,
-  handlePreviewRoleChange,
   setActiveTab,
   switchForwardSubTab,
   switchBackSubTab,
@@ -2173,9 +2370,11 @@ Object.assign(window, {
   goToItem,
   updateItemField,
   confirmSaveItemDraft,
+  confirmSubmitTranslation,
   setExpertScore,
   updateExpert,
   confirmSaveExpertProfile,
+  copySubmittedToField,
   copyToField,
   openModal,
   closeModal,
