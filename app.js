@@ -1,8 +1,104 @@
 // ============================================================================
-// Hệ thống Thích nghi Xuyên văn hóa Beaton (2000) — Back-PAQ-10
-// Tệp logic ứng dụng & đồng bộ Firebase (app.js)
+// Chuyển ngữ - Back Pain Attitudes Questionnaire (Beaton et al., 2000)
+// Tệp logic ứng dụng & đồng bộ Firebase Firestore (app.js)
 // ============================================================================
-// ... existing code ...
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  collection,
+  getDocs
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+// ============================================================================
+// 1. CẤU HÌNH FIREBASE (DỰ ÁN: chuyen-ngu-back-paq)
+// ============================================================================
+const MANUAL_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDTcb9gUB0bNRe9EKXhk0pTdc_gLlJe4l8",
+  authDomain: "chuyen-ngu-back-paq.firebaseapp.com",
+  projectId: "chuyen-ngu-back-paq",
+  storageBucket: "chuyen-ngu-back-paq.firebasestorage.app",
+  messagingSenderId: "265825247311",
+  appId: "1:265825247311:web:a4c1c38e2bec1ba82e0a3a",
+  measurementId: "G-FYMM0VVRYS"
+};
+
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'chuyen-ngu-back-paq';
+const firebaseConfig =
+  typeof __firebase_config !== 'undefined'
+    ? JSON.parse(__firebase_config)
+    : MANUAL_FIREBASE_CONFIG;
+
+// ============================================================================
+// 2. CẤU TRÚC THANG ĐO BACK-PAQ-10, VAI TRÒ & THANG CHẤM ĐIỂM HỘI ĐỒNG
+// ============================================================================
+const DEFAULT_SOURCE_ITEMS = [
+  // Phần A: Tiêu đề & Hướng dẫn
+  { id: 'TITLE', group: 'A', groupLabel: 'Tiêu đề & Hướng dẫn', source: 'Back Pain Attitudes Questionnaire - 10 item' },
+  { id: 'INST_1', group: 'A', groupLabel: 'Tiêu đề & Hướng dẫn', source: 'Please answer all questions' },
+  { id: 'INST_2', group: 'A', groupLabel: 'Tiêu đề & Hướng dẫn', source: 'Mark your answers like this ☑' },
+  { id: 'INST_3', group: 'A', groupLabel: 'Tiêu đề & Hướng dẫn', source: 'If you make a mistake, do this ☒ then tick the correct response ☑' },
+  { id: 'SCALE_PROMPT', group: 'A', groupLabel: 'Tiêu đề & Hướng dẫn', source: 'Please rate each statement as:' },
+
+  // Phần B: Thang đo 5 mức độ
+  { id: 'SCALE_1', group: 'B', groupLabel: 'Thang đo 5 mức độ', source: 'False' },
+  { id: 'SCALE_2', group: 'B', groupLabel: 'Thang đo 5 mức độ', source: 'Possibly False' },
+  { id: 'SCALE_3', group: 'B', groupLabel: 'Thang đo 5 mức độ', source: 'Unsure' },
+  { id: 'SCALE_4', group: 'B', groupLabel: 'Thang đo 5 mức độ', source: 'Possibly True' },
+  { id: 'SCALE_5', group: 'B', groupLabel: 'Thang đo 5 mức độ', source: 'True' },
+
+  // Phần C: Các phần & 10 mục câu hỏi
+  { id: 'SEC_1', group: 'C', groupLabel: 'Các phần & 10 mục', source: 'THESE QUESTIONS ARE ABOUT YOUR OWN BACK' },
+  { id: 'ITEM_1', group: 'C', groupLabel: 'Các phần & 10 mục', source: '1. It is easy to injure your back' },
+  { id: 'ITEM_2', group: 'C', groupLabel: 'Các phần & 10 mục', source: '2. You could injure your back if you are not careful' },
+  { id: 'SEC_2', group: 'C', groupLabel: 'Các phần & 10 mục', source: 'THESE QUESTIONS ARE ABOUT BACK PAIN IN GENERAL' },
+  { id: 'ITEM_3', group: 'C', groupLabel: 'Các phần & 10 mục', source: '3. Back pain means that you have injured your back' },
+  { id: 'ITEM_4', group: 'C', groupLabel: 'Các phần & 10 mục', source: '4. A twinge in your back can be the first sign of a serious injury' },
+  { id: 'SEC_3', group: 'C', groupLabel: 'Các phần & 10 mục', source: 'THESE QUESTIONS ARE ABOUT WHAT YOU SHOULD DO IF YOU HAVE BACK PAIN' },
+  { id: 'ITEM_5', group: 'C', groupLabel: 'Các phần & 10 mục', source: '5. If you have back pain you should avoid exercise' },
+  { id: 'ITEM_6', group: 'C', groupLabel: 'Các phần & 10 mục', source: '6. If you have back pain you should try to stay active' },
+  { id: 'SEC_4', group: 'C', groupLabel: 'Các phần & 10 mục', source: 'THESE QUESTIONS ARE ABOUT RECOVERING FROM BACK PAIN' },
+  { id: 'ITEM_7', group: 'C', groupLabel: 'Các phần & 10 mục', source: '7. Focussing on things other than your back helps you to recover from back pain' },
+  { id: 'ITEM_8', group: 'C', groupLabel: 'Các phần & 10 mục', source: '8. Expecting your back pain to get better helps you to recover from back pain' },
+  { id: 'ITEM_9', group: 'C', groupLabel: 'Các phần & 10 mục', source: '9. Once you have had back pain there is always a weakness' },
+  { id: 'ITEM_10', group: 'C', groupLabel: 'Các phần & 10 mục', source: '10. There is a high chance that an episode of back pain will not resolve' },
+
+  // Phần D: Nguồn trích dẫn
+  { id: 'ATTRIBUTION', group: 'D', groupLabel: 'Nguồn trích dẫn', source: 'This questionnaire is taken from: Darlow B, Perry M, Mathieson F, Stanley J, Melloh M, Marsh R, Baxter D, Dowell A (2013) The Development of the Back Pain Attitudes Questionnaire (Back-PAQ). BMJ Open.' }
+];
+
+const ROLE_LABELS = {
+  coordinator: 'Điều phối viên (Coordinator)',
+  t1: 'Dịch giả xuôi T1 (Informed)',
+  t2: 'Dịch giả xuôi T2 (Uninformed)',
+  t12: 'Tổng hợp T-12 (Synthesis)',
+  bt1: 'Dịch giả ngược BT1 (Blinded)',
+  bt2: 'Dịch giả ngược BT2 (Blinded)',
+  expert: 'Thành viên Hội đồng chuyên gia'
+};
+
+// Chuyên gia KHÔNG được xem Tổng quan & Hồ sơ (chỉ Điều phối viên được xem)
+const ROLE_CONFIG = {
+  coordinator: { tabs: ['overview', 'accounts', 'forward', 'synthesis', 'back', 'expert'], blinded: false, defaultTab: 'overview' },
+  t1:          { tabs: ['forward'], blinded: true, forceForward: 't1', defaultTab: 'forward' },
+  t2:          { tabs: ['forward'], blinded: true, forceForward: 't2', defaultTab: 'forward' },
+  t12:         { tabs: ['synthesis'], blinded: false, defaultTab: 'synthesis' },
+  bt1:         { tabs: ['back'], blinded: true, forceBack: 'bt1', defaultTab: 'back' },
+  bt2:         { tabs: ['back'], blinded: true, forceBack: 'bt2', defaultTab: 'back' },
+  expert:      { tabs: ['expert'], blinded: false, defaultTab: 'expert' }
+};
+
 const TAB_META = {
   overview:  { label: 'Tổng quan & Hồ sơ' },
   accounts:  { label: 'Quản lý Tài khoản' },
@@ -47,7 +143,30 @@ const EXPERT_SCORE_RUBRIC = [
 // ============================================================================
 // 3. THAM CHIẾU FIRESTORE & TRẠNG THÁI ỨNG DỤNG
 // ============================================================================
-// ... existing code ...
+let app = null;
+let secondaryApp = null;
+let auth = null;
+let db = null;
+let fbUser = null;
+let isCloudConnected = false;
+let activeUnsubscribers = [];
+
+function getAccountsCol() {
+  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_accounts');
+}
+function getAccountDoc(id) {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_accounts', id);
+}
+function getItemsCol() {
+  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_items');
+}
+function getItemDoc(itemId) {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_items', itemId);
+}
+function getExpertsDoc() {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_meta', 'experts');
+}
+
 function createEmptyItemsMap() {
   const map = {};
   DEFAULT_SOURCE_ITEMS.forEach((item, idx) => {
@@ -89,19 +208,37 @@ const state = {
     chair: { name: '', degree: '', specialty: '', org: '', date: '' }
   },
   items: createEmptyItemsMap(),
-  // Lưu bản nháp chưa xác nhận lưu lên Firebase
   itemDrafts: {},
   expertDrafts: {}
 };
 
-// Danh sách ID mục theo thứ tự (hỗ trợ thêm tùy ý số lượng mục)
+function getEffectiveRole() {
+  if (!state.currentUser) return 't1';
+  if (state.currentUser.role === 'coordinator' && state.previewRole) {
+    return state.previewRole;
+  }
+  return state.currentUser.role;
+}
+
 function getOrderedItemIds() {
   return Object.values(state.items)
     .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999))
     .map(i => i.id);
 }
 
-// Hộp thoại xác nhận dùng chung cho mọi thao tác cập nhật/chỉnh sửa
+function setSyncStatus(status, text) {
+  const el = document.getElementById('sync-indicator');
+  if (!el) return;
+  if (status === 'saving') {
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span>${text || 'Đang lưu...'}</span>`;
+  } else if (status === 'error') {
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span>${text || 'Lỗi Firebase'}</span>`;
+  } else {
+    const time = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    el.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>Firebase (${time})</span>`;
+  }
+}
+
 function openConfirmDialog(title, message, onConfirm) {
   document.getElementById('confirm-title').textContent = title;
   document.getElementById('confirm-message').textContent = message;
@@ -114,7 +251,268 @@ function openConfirmDialog(title, message, onConfirm) {
   };
   openModal('confirm-modal');
 }
-// ... existing code ...
+
+// ============================================================================
+// 4. KHỞI TẠO FIREBASE & ĐĂNG NHẬP EMAIL / MẬT KHẨU (KHÔNG ANONYMOUS)
+// ============================================================================
+function hideLoadingScreen() {
+  const loader = document.getElementById('loading-screen');
+  if (loader) loader.classList.add('hidden');
+}
+
+function showLoginScreen() {
+  hideLoadingScreen();
+  const loginEl = document.getElementById('login-screen');
+  const workEl = document.getElementById('workspace-wrapper');
+  if (loginEl) loginEl.classList.remove('hidden');
+  if (workEl) workEl.classList.add('hidden');
+}
+
+function showWorkspace() {
+  hideLoadingScreen();
+  const loginEl = document.getElementById('login-screen');
+  const workEl = document.getElementById('workspace-wrapper');
+  if (loginEl) loginEl.classList.add('hidden');
+  if (workEl) workEl.classList.remove('hidden');
+  renderAll();
+}
+
+function stopRealtimeListeners() {
+  activeUnsubscribers.forEach(fn => {
+    try { fn(); } catch (_) {}
+  });
+  activeUnsubscribers = [];
+}
+
+function initFirebase() {
+  if (!firebaseConfig || !firebaseConfig.apiKey) {
+    isCloudConnected = false;
+    const notice = document.getElementById('firebase-config-notice');
+    if (notice) notice.classList.remove('hidden');
+    showLoginScreen();
+    return;
+  }
+
+  try {
+    app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    db = getFirestore(app);
+    isCloudConnected = true;
+
+    // Dự phòng nếu mạng chậm không phản hồi auth sau 6 giây -> vẫn mở màn hình đăng nhập
+    let resolvedFirstAuth = false;
+    const fallbackTimer = setTimeout(() => {
+      if (!resolvedFirstAuth) {
+        showLoginScreen();
+      }
+    }, 6000);
+
+    onAuthStateChanged(auth, async (user) => {
+      resolvedFirstAuth = true;
+      clearTimeout(fallbackTimer);
+
+      // Chặn hoàn toàn phiên đăng nhập ẩn danh (Anonymous)
+      if (user && user.isAnonymous) {
+        try { await signOut(auth); } catch (_) {}
+        fbUser = null;
+        state.currentUser = null;
+        stopRealtimeListeners();
+        showLoginScreen();
+        return;
+      }
+
+      if (!user) {
+        fbUser = null;
+        state.currentUser = null;
+        stopRealtimeListeners();
+        showLoginScreen();
+        return;
+      }
+
+      fbUser = user;
+      const uidEl = document.getElementById('footer-uid');
+      if (uidEl) uidEl.textContent = user.uid;
+
+      try {
+        await resolveUserProfileAndBoot(user);
+      } catch (err) {
+        console.error('Lỗi tải hồ sơ người dùng:', err);
+        showLoginScreen();
+        const errBox = document.getElementById('login-error');
+        if (errBox) {
+          errBox.textContent = 'Không thể đọc dữ liệu phân quyền từ Firestore. Vui lòng kiểm tra Firestore Rules.';
+          errBox.classList.remove('hidden');
+        }
+      }
+    });
+  } catch (err) {
+    console.error('Lỗi khởi tạo Firebase:', err);
+    isCloudConnected = false;
+    showLoginScreen();
+    const errBox = document.getElementById('login-error');
+    if (errBox) {
+      errBox.textContent = 'Lỗi khởi tạo Firebase: ' + (err.message || err.code || 'Không xác định');
+      errBox.classList.remove('hidden');
+    }
+  }
+}
+
+async function resolveUserProfileAndBoot(user) {
+  const emailLower = (user.email || '').trim().toLowerCase();
+  const snap = await getDocs(getAccountsCol());
+  const allAccounts = [];
+  snap.forEach(d => allAccounts.push({ id: d.id, ...d.data() }));
+
+  let matched = allAccounts.find(
+    a => a.id === user.uid || (a.email && a.email.trim().toLowerCase() === emailLower)
+  );
+
+  // Nếu hệ thống chưa có tài khoản nào trong Firestore, tài khoản Email đầu tiên sẽ là Điều phối viên
+  if (!matched && allAccounts.length === 0) {
+    matched = {
+      id: user.uid,
+      email: emailLower,
+      role: 'coordinator',
+      name: user.displayName || emailLower.split('@')[0] || 'Điều phối viên',
+      degree: '',
+      specialty: '',
+      org: ''
+    };
+    await setDoc(getAccountDoc(user.uid), matched, { merge: true });
+    allAccounts.push(matched);
+  }
+
+  if (!matched) {
+    await signOut(auth);
+    showLoginScreen();
+    const errBox = document.getElementById('login-error');
+    if (errBox) {
+      errBox.textContent = 'Tài khoản của bạn chưa được Điều phối viên cấp quyền vai trò trong hệ thống.';
+      errBox.classList.remove('hidden');
+    }
+    return;
+  }
+
+  state.accounts = sortAccountsList(allAccounts);
+  state.currentUser = matched;
+  state.previewRole = null;
+
+  const cfg = ROLE_CONFIG[matched.role] || ROLE_CONFIG.t1;
+  state.activeTab = cfg.defaultTab;
+  if (cfg.forceForward) state.forwardSubTab = cfg.forceForward;
+  if (cfg.forceBack) state.backSubTab = cfg.forceBack;
+  state.filterGroup = 'ALL';
+  state.searchQuery = '';
+  state.currentItemIndex = 0;
+
+  startRealtimeListeners();
+  showWorkspace();
+}
+
+function sortAccountsList(list) {
+  const order = ['coordinator', 't1', 't2', 't12', 'bt1', 'bt2', 'expert'];
+  return [...list].sort((a, b) => {
+    const ia = order.indexOf(a.role);
+    const ib = order.indexOf(b.role);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+}
+
+async function handleLoginSubmit(e) {
+  e.preventDefault();
+  const email = document.getElementById('login-email').value.trim().toLowerCase();
+  const password = document.getElementById('login-password').value;
+  const errBox = document.getElementById('login-error');
+  const submitBtn = document.getElementById('login-submit-btn');
+
+  if (!isCloudConnected || !auth) {
+    errBox.textContent = 'Chưa kết nối được Firebase Authentication.';
+    errBox.classList.remove('hidden');
+    return;
+  }
+
+  errBox.classList.add('hidden');
+  submitBtn.disabled = true;
+
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+    document.getElementById('login-password').value = '';
+  } catch (err) {
+    console.error('Login error:', err);
+    let msg = 'Đăng nhập thất bại. Vui lòng kiểm tra lại Email và Mật khẩu.';
+    if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+      msg = 'Email hoặc mật khẩu không chính xác.';
+    } else if (err.code === 'auth/too-many-requests') {
+      msg = 'Thử đăng nhập quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.';
+    } else if (err.code === 'auth/network-request-failed') {
+      msg = 'Lỗi kết nối mạng. Vui lòng kiểm tra Internet.';
+    }
+    errBox.textContent = msg;
+    errBox.classList.remove('hidden');
+  } finally {
+    submitBtn.disabled = false;
+  }
+}
+
+async function handleLogout() {
+  stopRealtimeListeners();
+  state.currentUser = null;
+  state.previewRole = null;
+  state.itemDrafts = {};
+  state.expertDrafts = {};
+  try {
+    if (auth) await signOut(auth);
+  } catch (err) {
+    console.error('Sign out error:', err);
+  }
+  showLoginScreen();
+  showToast('Đã đăng xuất khỏi tài khoản.', 'info');
+}
+
+function handlePreviewRoleChange(val) {
+  if (!state.currentUser || state.currentUser.role !== 'coordinator') return;
+  state.previewRole = val === 'coordinator' ? null : val;
+  const effRole = getEffectiveRole();
+  const cfg = ROLE_CONFIG[effRole];
+  if (cfg.forceForward) state.forwardSubTab = cfg.forceForward;
+  if (cfg.forceBack) state.backSubTab = cfg.forceBack;
+  if (!cfg.tabs.includes(state.activeTab)) {
+    state.activeTab = cfg.defaultTab;
+  }
+  state.currentItemIndex = 0;
+  renderAll();
+}
+
+// ============================================================================
+// 5. ĐỒNG BỘ THỜI GIAN THỰC FIRESTORE
+// ============================================================================
+function startRealtimeListeners() {
+  stopRealtimeListeners();
+  if (!db || !fbUser) return;
+
+  // 1. Lắng nghe danh sách tài khoản
+  const unsubAccounts = onSnapshot(
+    getAccountsCol(),
+    (snap) => {
+      const list = [];
+      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      state.accounts = sortAccountsList(list);
+      if (state.currentUser) {
+        const updatedMe = state.accounts.find(
+          a => a.id === state.currentUser.id || a.email === state.currentUser.email
+        );
+        if (updatedMe) state.currentUser = updatedMe;
+        if (state.activeTab === 'accounts') {
+          smartRefreshUI();
+        }
+      }
+    },
+    (err) => {
+      console.error('Accounts snapshot error:', err);
+      setSyncStatus('error');
+    }
+  );
+
   // 2. Lắng nghe toàn bộ các mục (bao gồm các mục thêm mới tùy ý)
   const unsubItems = onSnapshot(
     getItemsCol(),
@@ -129,7 +527,6 @@ function openConfirmDialog(title, message, onConfirm) {
             expertScores: { ...(state.items[id].expertScores || {}), ...(incoming.expertScores || {}) }
           };
         } else {
-          // Mục mới được Điều phối viên thêm vào
           state.items[id] = {
             id,
             order: incoming.order ?? Object.keys(state.items).length,
@@ -158,7 +555,46 @@ function openConfirmDialog(title, message, onConfirm) {
       setSyncStatus('error');
     }
   );
-// ... existing code ...
+
+  // 3. Lắng nghe hồ sơ chuyên gia
+  const unsubExperts = onSnapshot(
+    getExpertsDoc(),
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        Object.keys(state.experts).forEach(k => {
+          if (data[k]) state.experts[k] = { ...state.experts[k], ...data[k] };
+        });
+        if (state.currentUser && state.activeTab === 'overview') {
+          smartRefreshUI();
+        }
+      }
+    },
+    (err) => {
+      console.error('Experts snapshot error:', err);
+    }
+  );
+
+  activeUnsubscribers = [unsubAccounts, unsubItems, unsubExperts];
+}
+
+function smartRefreshUI() {
+  const activeEl = document.activeElement;
+  const isTyping = activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT');
+  if (!isTyping) {
+    renderAll();
+    return;
+  }
+  document.querySelectorAll('[data-bind-item]').forEach(el => {
+    if (el === activeEl) return;
+    const [itemId, field] = el.getAttribute('data-bind-item').split(':');
+    if (state.items[itemId] && !(state.itemDrafts[itemId] && field in state.itemDrafts[itemId])) {
+      const serverVal = state.items[itemId][field] || '';
+      if (el.value !== serverVal) el.value = serverVal;
+    }
+  });
+}
+
 // ============================================================================
 // 6. QUẢN LÝ BẢN NHÁP & GHI DỮ LIỆU CÓ XÁC NHẬN LÊN FIRESTORE
 // ============================================================================
@@ -328,7 +764,159 @@ function calcProgress() {
     }
   };
 }
-// ... existing code ...
+
+function setActiveTab(tab) {
+  const cfg = ROLE_CONFIG[getEffectiveRole()];
+  if (!cfg.tabs.includes(tab)) return;
+  state.activeTab = tab;
+  state.filterGroup = 'ALL';
+  state.searchQuery = '';
+  state.currentItemIndex = 0;
+  renderAll();
+}
+
+function renderAll() {
+  if (!state.currentUser) return;
+  const effRole = getEffectiveRole();
+  const cfg = ROLE_CONFIG[effRole];
+  const isCoord = state.currentUser.role === 'coordinator';
+  const isAdminView = effRole === 'coordinator';
+
+  document.getElementById('user-display-name').textContent = state.currentUser.name || state.currentUser.email;
+  document.getElementById('user-display-role').textContent = ROLE_LABELS[state.currentUser.role] || state.currentUser.role;
+
+  // Huy hiệu làm mù
+  const badge = document.getElementById('blinded-badge');
+  badge.classList.toggle('hidden', !cfg.blinded);
+  badge.classList.toggle('flex', cfg.blinded);
+
+  // Điều phối viên dùng Sidebar bên trái; các chuyên gia dùng thanh ngang gọn
+  const sidebarEl = document.getElementById('coordinator-sidebar');
+  const expertNavEl = document.getElementById('expert-nav-bar');
+  const previewBox = document.getElementById('coordinator-preview-box');
+
+  if (isCoord) {
+    sidebarEl.classList.remove('hidden');
+    expertNavEl.classList.add('hidden');
+    previewBox.classList.remove('hidden');
+    document.getElementById('preview-role-select').value = state.previewRole || 'coordinator';
+
+    document.getElementById('sidebar-tabs').innerHTML = cfg.tabs.map(t => {
+      const active = state.activeTab === t;
+      return `
+        <button onclick="setActiveTab('${t}')" class="w-full text-left px-3 py-2 text-sm font-semibold rounded-xl transition ${
+          active
+            ? 'bg-sky-500 text-white shadow-sm'
+            : 'text-sky-900 hover:bg-sky-50'
+        }">
+          ${TAB_META[t].label}
+        </button>
+      `;
+    }).join('');
+
+    document.getElementById('sidebar-actions').innerHTML = `
+      ${isAdminView ? `
+        <button onclick="openSourceModal()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-sky-50/60 hover:bg-sky-100 text-sky-900 transition">
+          Quản lý mục gốc (EN)
+        </button>
+      ` : ''}
+      ${!cfg.blinded ? `
+        <button onclick="openPreviewModal()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-sky-50/60 hover:bg-sky-100 text-sky-900 transition">
+          Xem trước Pre-final
+        </button>
+      ` : ''}
+      <button onclick="openExportModal()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 transition">
+        Xuất / Sao lưu dữ liệu
+      </button>
+      ${!cfg.blinded ? `
+        <button onclick="printFullReport()" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 transition">
+          In báo cáo PDF
+        </button>
+      ` : ''}
+      ${isAdminView ? `
+        <button onclick="confirmAction('demo')" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 transition">
+          Nạp dữ liệu mẫu
+        </button>
+        <button onclick="confirmAction('reset')" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 transition">
+          Đặt lại dữ liệu dịch
+        </button>
+      ` : ''}
+    `;
+  } else {
+    sidebarEl.classList.add('hidden');
+    expertNavEl.classList.remove('hidden');
+
+    document.getElementById('main-tabs').innerHTML = cfg.tabs.map(t => {
+      const active = state.activeTab === t;
+      return `
+        <button onclick="setActiveTab('${t}')" class="px-3.5 py-1.5 text-sm font-semibold rounded-xl whitespace-nowrap transition ${
+          active ? 'bg-sky-500 text-white shadow-sm' : 'text-sky-900 hover:bg-sky-100'
+        }">
+          ${TAB_META[t].label}
+        </button>
+      `;
+    }).join('');
+
+    document.getElementById('header-actions').innerHTML = `
+      <button onclick="openExportModal()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 transition">
+        Sao lưu JSON
+      </button>
+    `;
+  }
+
+  const main = document.getElementById('app-content');
+  if (state.activeTab === 'overview') main.innerHTML = renderOverview();
+  else if (state.activeTab === 'accounts') main.innerHTML = renderAccounts();
+  else if (state.activeTab === 'forward') main.innerHTML = renderForward();
+  else if (state.activeTab === 'synthesis') main.innerHTML = renderSynthesis();
+  else if (state.activeTab === 'back') main.innerHTML = renderBack();
+  else if (state.activeTab === 'expert') main.innerHTML = renderExpert();
+}
+
+function renderOverview() {
+  const p = calcProgress();
+  const stages = [
+    { step: 'GĐ I', title: 'Dịch xuôi', bars: [{ label: 'T1', val: p.t1, cnt: p.counts.t1 }, { label: 'T2', val: p.t2, cnt: p.counts.t2 }] },
+    { step: 'GĐ II', title: 'Tổng hợp T-12', bars: [{ label: 'T-12', val: p.t12, cnt: p.counts.t12 }] },
+    { step: 'GĐ III', title: 'Dịch ngược', bars: [{ label: 'BT1', val: p.bt1, cnt: p.counts.bt1 }, { label: 'BT2', val: p.bt2, cnt: p.counts.bt2 }] },
+    { step: 'GĐ IV', title: 'Hội đồng', bars: [{ label: 'Pre-final', val: p.preFinal, cnt: p.counts.preFinal }] }
+  ];
+
+  const expertRoles = [
+    { key: 't1', title: 'Dịch giả xuôi T1' },
+    { key: 't2', title: 'Dịch giả xuôi T2' },
+    { key: 't12', title: 'Tổng hợp T-12' },
+    { key: 'bt1', title: 'Dịch giả ngược BT1' },
+    { key: 'bt2', title: 'Dịch giả ngược BT2' },
+    { key: 'chair', title: 'Chủ tịch Hội đồng' }
+  ];
+
+  return `
+    <div class="space-y-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        ${stages.map(s => `
+          <div class="bg-white rounded-2xl p-4 border border-sky-100 shadow-sm space-y-3">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-sky-600">${s.step}</span>
+              <h3 class="font-bold text-base text-sky-950">${s.title}</h3>
+            </div>
+            <div class="space-y-2">
+              ${s.bars.map(b => `
+                <div>
+                  <div class="flex justify-between text-xs font-medium mb-1">
+                    <span class="text-slate-600">${b.label}</span>
+                    <span class="text-sky-950 font-semibold">${b.cnt}/${p.total} (${b.val}%)</span>
+                  </div>
+                  <div class="w-full h-2 bg-sky-100 rounded-full overflow-hidden">
+                    <div class="h-full bg-sky-500 rounded-full transition-all duration-300" style="width: ${b.val}%"></div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
       <div class="bg-white rounded-2xl border border-sky-100 shadow-sm overflow-hidden">
         <div class="px-5 py-3 border-b border-sky-100 bg-sky-50/70">
           <h3 class="font-bold text-base text-sky-950">Hồ sơ Chuyên gia</h3>
@@ -374,7 +962,68 @@ function calcProgress() {
     </div>
   `;
 }
-// ... existing code ...
+
+function renderAccounts() {
+  return `
+    <div class="space-y-4">
+      <div class="bg-white rounded-2xl px-5 py-4 border border-sky-100 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-bold text-sky-950">Quản lý Tài khoản Chuyên gia (${state.accounts.length})</h2>
+        <button onclick="openAccountModal()" class="px-4 py-2 text-sm font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition">
+          + Cấp tài khoản mới
+        </button>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-sky-100 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-sky-50/70 border-b border-sky-100 text-xs uppercase tracking-wider text-sky-800">
+                <th class="px-4 py-3 font-semibold">Chuyên gia</th>
+                <th class="px-4 py-3 font-semibold">Vai trò</th>
+                <th class="px-4 py-3 font-semibold">Email</th>
+                <th class="px-4 py-3 font-semibold text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-sky-50 text-sm">
+              ${state.accounts.map(acc => `
+                <tr class="hover:bg-sky-50/40 transition">
+                  <td class="px-4 py-3">
+                    <div class="font-bold text-sky-950">${escapeHtml(acc.name || '—')}</div>
+                    <div class="text-xs text-slate-500">${escapeHtml(acc.degree || '')}${acc.org ? ' • ' + escapeHtml(acc.org) : ''}</div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="inline-block px-2.5 py-1 rounded-lg font-semibold text-xs ${
+                      acc.role === 'coordinator' ? 'bg-sky-600 text-white' :
+                      (acc.role === 'bt1' || acc.role === 'bt2' || acc.role === 't1' || acc.role === 't2') ? 'bg-amber-100 text-amber-900' :
+                      'bg-sky-100 text-sky-900'
+                    }">
+                      ${ROLE_LABELS[acc.role] || acc.role}
+                    </span>
+                  </td>
+                  <td class="px-4 py-3 font-mono text-xs text-slate-700">${escapeHtml(acc.email)}</td>
+                  <td class="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                    <button onclick="copyInviteInfo('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 text-xs rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 font-semibold transition">
+                      Sao chép mời
+                    </button>
+                    <button onclick="openAccountModal('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 text-xs rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition">
+                      Sửa
+                    </button>
+                    ${acc.email !== state.currentUser.email ? `
+                      <button onclick="confirmDeleteAccount('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 text-xs rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold transition">
+                        Xóa
+                      </button>
+                    ` : ''}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderSaveActionBar(itemId) {
   const dirty = hasItemDraft(itemId);
   return `
@@ -434,7 +1083,6 @@ function renderForward() {
             ${(item[activeT] || '').trim() ? '<span class="text-sm font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch</span>' : '<span class="text-sm font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch</span>'}
           </div>
 
-          <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt bên phải cùng 1 hàng -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="p-4 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
               <div class="text-xs font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh</div>
@@ -446,7 +1094,6 @@ function renderForward() {
             </div>
           </div>
 
-          <!-- Ghi chú ở phía dưới -->
           <div>
             <label class="block text-sm font-semibold text-slate-700 mb-1">Ghi chú</label>
             <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3.5 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none bg-sky-50/30">${escapeHtml(getItemFieldValue(item.id, noteField))}</textarea>
@@ -500,7 +1147,6 @@ function renderSynthesis() {
             ${(item.t12 || '').trim() ? '<span class="text-sm font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã tổng hợp</span>' : '<span class="text-sm font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa tổng hợp</span>'}
           </div>
 
-          <!-- Đối chiếu T1 và T2 -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
               <div class="flex items-center justify-between mb-1">
@@ -521,7 +1167,6 @@ function renderSynthesis() {
             </div>
           </div>
 
-          <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt T-12 bên phải cùng 1 hàng -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="p-4 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
               <div class="text-xs font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh</div>
@@ -533,7 +1178,6 @@ function renderSynthesis() {
             </div>
           </div>
 
-          <!-- Ghi chú ở phía dưới -->
           <div>
             <label class="block text-sm font-semibold text-slate-700 mb-1">Ghi chú</label>
             <textarea rows="2" data-bind-item="${item.id}:t12Note" oninput="updateItemField('${item.id}', 't12Note', this.value)" class="w-full px-3.5 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(getItemFieldValue(item.id, 't12Note'))}</textarea>
@@ -593,7 +1237,6 @@ function renderBack() {
             ${(item[activeBT] || '').trim() ? '<span class="text-sm font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch ngược</span>' : '<span class="text-sm font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch ngược</span>'}
           </div>
 
-          <!-- Đổi chỗ: Tiếng Việt (T-12) bên trái, Tiếng Anh (Dịch ngược) bên phải cùng 1 hàng -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="p-4 rounded-xl bg-sky-50/70 border border-sky-200 flex flex-col">
               <div class="text-xs font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản Tiếng Việt (T-12)</div>
@@ -607,7 +1250,6 @@ function renderBack() {
             </div>
           </div>
 
-          <!-- Ghi chú ở phía dưới -->
           <div>
             <label class="block text-sm font-semibold text-slate-700 mb-1">Ghi chú</label>
             <textarea rows="2" data-bind-item="${item.id}:${noteField}" oninput="updateItemField('${item.id}', '${noteField}', this.value)" class="w-full px-3.5 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(getItemFieldValue(item.id, noteField))}</textarea>
@@ -688,7 +1330,6 @@ function renderExpert() {
             </div>
           </div>
 
-          <!-- Bảng chấm điểm 1-4 của thành viên Hội đồng -->
           <div class="p-4 rounded-xl bg-sky-50/50 border border-sky-100 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="text-sm font-bold text-sky-950">Chấm điểm của thành viên Hội đồng (Thang 1–4)</div>
@@ -727,7 +1368,6 @@ function renderExpert() {
             ` : ''}
           </div>
 
-          <!-- Ô Tiếng Anh bên trái, Ô Tiếng Việt Tiền chính thức bên phải cùng 1 hàng -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="p-4 rounded-xl bg-sky-50/80 border border-sky-200 flex flex-col">
               <div class="text-xs font-semibold uppercase tracking-wider text-sky-600 mb-1.5">Bản gốc Tiếng Anh</div>
@@ -739,7 +1379,6 @@ function renderExpert() {
             </div>
           </div>
 
-          <!-- Ghi chú ở phía dưới -->
           <div>
             <label class="block text-sm font-semibold text-slate-700 mb-1">Ghi chú</label>
             <textarea rows="2" data-bind-item="${item.id}:expertNote" oninput="updateItemField('${item.id}', 'expertNote', this.value)" class="w-full px-3.5 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30">${escapeHtml(getItemFieldValue(item.id, 'expertNote'))}</textarea>
@@ -943,7 +1582,39 @@ function copyToField(id, fromField, toField) {
     }
   );
 }
-// ... existing code ...
+
+function openAccountModal(accId = null) {
+  const title = document.getElementById('account-modal-title');
+  const passGroup = document.getElementById('acc-password-group');
+  const passInput = document.getElementById('acc-password');
+  const emailInput = document.getElementById('acc-email');
+
+  if (accId) {
+    const acc = state.accounts.find(a => a.id === accId);
+    if (!acc) return;
+    title.textContent = 'Chỉnh sửa thông tin chuyên gia';
+    document.getElementById('acc-id').value = acc.id;
+    emailInput.value = acc.email;
+    emailInput.readOnly = true;
+    passGroup.classList.add('hidden');
+    passInput.required = false;
+    passInput.value = '';
+    document.getElementById('acc-role').value = acc.role;
+    document.getElementById('acc-name').value = acc.name || '';
+    document.getElementById('acc-degree').value = acc.degree || '';
+    document.getElementById('acc-specialty').value = acc.specialty || '';
+    document.getElementById('acc-org').value = acc.org || '';
+  } else {
+    title.textContent = 'Cấp tài khoản chuyên gia mới';
+    document.getElementById('account-form').reset();
+    document.getElementById('acc-id').value = '';
+    emailInput.readOnly = false;
+    passGroup.classList.remove('hidden');
+    passInput.required = true;
+  }
+  openModal('account-modal');
+}
+
 async function saveAccountForm(e) {
   e.preventDefault();
   const existingId = document.getElementById('acc-id').value;
@@ -1025,7 +1696,56 @@ async function saveAccountForm(e) {
     }
   );
 }
-// ... existing code ...
+
+function confirmDeleteAccount(accId) {
+  const acc = state.accounts.find(a => a.id === accId);
+  if (!acc) return;
+  openConfirmDialog(
+    'Xác nhận xóa tài khoản',
+    `Bạn có chắc chắn muốn thu hồi quyền truy cập của "${acc.name}" (${acc.email})?`,
+    async () => {
+      if (isCloudConnected && db) {
+        await deleteDoc(getAccountDoc(accId));
+      }
+      state.accounts = state.accounts.filter(a => a.id !== accId);
+      renderAll();
+      showToast('Đã xóa tài khoản khỏi hệ thống.', 'info');
+    }
+  );
+}
+
+function copyInviteInfo(accId) {
+  const acc = state.accounts.find(a => a.id === accId);
+  if (!acc) return;
+  const text = `Mời tham gia Chuyển ngữ - Back Pain Attitudes Questionnaire\n- Chuyên gia: ${acc.name}\n- Vai trò: ${ROLE_LABELS[acc.role]}\n- Email đăng nhập: ${acc.email}\n- Đường dẫn: ${window.location.href}`;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (_) {}
+  document.body.removeChild(ta);
+  showToast(`Đã sao chép thông tin mời cho ${acc.name}.`, 'success');
+}
+
+// ============================================================================
+// 9. MODALS, CHỈNH SỬA MỤC GỐC, PRE-FINAL, XUẤT/NHẬP & IN BÁO CÁO
+// ============================================================================
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('hidden');
+  el.classList.add('flex');
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.add('hidden');
+  el.classList.remove('flex');
+}
+
 function openSourceModal() {
   const body = document.getElementById('source-modal-body');
   const orderedIds = getOrderedItemIds();
@@ -1125,7 +1845,197 @@ function saveSourceItems() {
     }
   );
 }
-// ... existing code ...
+
+function openExportModal() {
+  const isBlinded = ROLE_CONFIG[getEffectiveRole()].blinded;
+  document.getElementById('btn-export-all-json').classList.toggle('hidden', isBlinded);
+  document.getElementById('import-json-section').classList.toggle('hidden', isBlinded);
+  document.getElementById('export-csv-section').classList.toggle('hidden', isBlinded);
+  openModal('export-modal');
+}
+
+function buildPreFinalHTML() {
+  const getTxt = (id) => {
+    const it = state.items[id];
+    if (!it) return '';
+    return escapeHtml((it.preFinal || it.t12 || it.source).trim());
+  };
+
+  const sections = [
+    { secId: 'SEC_1', items: ['ITEM_1', 'ITEM_2'] },
+    { secId: 'SEC_2', items: ['ITEM_3', 'ITEM_4'] },
+    { secId: 'SEC_3', items: ['ITEM_5', 'ITEM_6'] },
+    { secId: 'SEC_4', items: ['ITEM_7', 'ITEM_8', 'ITEM_9', 'ITEM_10'] }
+  ];
+
+  const customIds = getOrderedItemIds().filter(id => !DEFAULT_SOURCE_ITEMS.some(d => d.id === id));
+
+  return `
+    <div class="bg-white p-6 sm:p-8 rounded-xl border border-sky-200 shadow-sm max-w-3xl mx-auto text-slate-900 space-y-5">
+      <div class="border-b-2 border-sky-800 pb-3">
+        <h2 class="text-xl font-bold text-sky-950">${getTxt('TITLE')}</h2>
+        <p class="text-xs text-slate-600 mt-1">${getTxt('INST_1')} • ${getTxt('INST_2')} • ${getTxt('INST_3')}</p>
+      </div>
+
+      ${sections.map(sec => `
+        <div class="space-y-2">
+          <div class="bg-sky-50 px-3 py-1.5 font-bold text-xs uppercase tracking-wide text-sky-950 rounded">
+            ${getTxt(sec.secId)}
+          </div>
+          <table class="w-full border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-slate-300 text-slate-600">
+                <th class="text-left py-2 pr-2 font-medium w-1/2">${getTxt('SCALE_PROMPT')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_1')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_2')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_3')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_4')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_5')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${sec.items.map(itemId => `
+                <tr class="border-b border-slate-200">
+                  <td class="py-2.5 pr-2 font-medium text-slate-800">${getTxt(itemId)}</td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `).join('')}
+
+      ${customIds.length > 0 ? `
+        <div class="space-y-2">
+          <div class="bg-sky-50 px-3 py-1.5 font-bold text-xs uppercase tracking-wide text-sky-950 rounded">Mục bổ sung</div>
+          <ul class="list-disc pl-5 text-xs space-y-1">
+            ${customIds.map(id => `<li>${getTxt(id)}</li>`).join('')}
+          </ul>
+        </div>
+      ` : ''}
+
+      <div class="pt-3 border-t border-slate-200 text-[11px] text-slate-500 italic">
+        ${getTxt('ATTRIBUTION')}
+      </div>
+    </div>
+  `;
+}
+
+function openPreviewModal() {
+  document.getElementById('preview-modal-body').innerHTML = buildPreFinalHTML();
+  openModal('preview-modal');
+}
+
+function exportJSON(scope) {
+  const effRole = getEffectiveRole();
+  const payload = { exportedAt: new Date().toISOString(), scope, role: effRole };
+  if (scope === 'all' && !ROLE_CONFIG[effRole].blinded) {
+    payload.experts = state.experts;
+    payload.items = state.items;
+  } else {
+    const roleFields = {
+      t1: ['t1', 't1Note'],
+      t2: ['t2', 't2Note'],
+      t12: ['t12', 't12Note'],
+      bt1: ['bt1', 'bt1Note'],
+      bt2: ['bt2', 'bt2Note'],
+      expert: ['expertScores', 'preFinal', 'expertNote']
+    }[effRole] || [];
+
+    payload.experts = {};
+    if (state.experts[effRole]) payload.experts[effRole] = state.experts[effRole];
+    payload.items = {};
+    getOrderedItemIds().forEach(id => {
+      payload.items[id] = {};
+      roleFields.forEach(f => { payload.items[id][f] = state.items[id][f]; });
+    });
+  }
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Beaton_BackPAQ10_${scope === 'all' ? 'FULL' : effRole.toUpperCase()}_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('Đã xuất tệp JSON thành công.', 'success');
+}
+
+function handleImportJSON(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      openConfirmDialog(
+        'Xác nhận nhập & gộp dữ liệu JSON',
+        'Bạn có chắc chắn muốn gộp dữ liệu từ tệp JSON này lên Firebase?',
+        async () => {
+          let mergedCount = 0;
+          setSyncStatus('saving');
+
+          if (data.experts) {
+            const expUpdate = {};
+            Object.keys(data.experts).forEach(rk => {
+              if (!state.experts[rk]) state.experts[rk] = {};
+              expUpdate[rk] = {};
+              Object.keys(data.experts[rk]).forEach(f => {
+                if (data.experts[rk][f] && String(data.experts[rk][f]).trim() !== '') {
+                  state.experts[rk][f] = data.experts[rk][f];
+                  expUpdate[rk][f] = data.experts[rk][f];
+                }
+              });
+            });
+            if (isCloudConnected && db && fbUser) {
+              await setDoc(getExpertsDoc(), expUpdate, { merge: true });
+            }
+          }
+
+          if (data.items) {
+            for (const id of Object.keys(data.items)) {
+              if (!state.items[id]) continue;
+              const inc = data.items[id];
+              const patch = {};
+              ['t1', 't1Note', 't2', 't2Note', 't12', 't12Note', 'bt1', 'bt1Note', 'bt2', 'bt2Note', 'preFinal', 'expertNote'].forEach(f => {
+                if (typeof inc[f] === 'string' && inc[f].trim() !== '') {
+                  state.items[id][f] = inc[f];
+                  patch[f] = inc[f];
+                  mergedCount++;
+                }
+              });
+              if (inc.expertScores && typeof inc.expertScores === 'object') {
+                patch.expertScores = { ...(state.items[id].expertScores || {}), ...inc.expertScores };
+                state.items[id].expertScores = patch.expertScores;
+                mergedCount++;
+              }
+              if (Object.keys(patch).length > 0 && isCloudConnected && db && fbUser) {
+                await setDoc(getItemDoc(id), patch, { merge: true });
+              }
+            }
+          }
+
+          setSyncStatus('saved');
+          renderAll();
+          closeModal('export-modal');
+          showToast(`Đã gộp ${mergedCount} trường dữ liệu lên Firebase.`, 'success');
+        }
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Tệp JSON không hợp lệ.', 'error');
+    }
+    event.target.value = '';
+  };
+  reader.readAsText(file);
+}
+
 function exportCSV() {
   const headers = [
     'ID', 'Nhom', 'Ban_Goc_EN', 'T1_VI', 'Ghi_Chu_T1', 'T2_VI', 'Ghi_Chu_T2',
@@ -1146,7 +2056,33 @@ function exportCSV() {
       i.preFinal, i.expertNote
     ].map(esc).join(',');
   });
-// ... existing code ...
+
+  const csvContent = '\uFEFF' + headers.join(',') + '\n' + rows.join('\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Beaton_BackPAQ10_Report_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('Đã xuất tệp CSV (chuẩn Excel UTF-8 BOM).', 'success');
+}
+
+function printFullReport() {
+  const printEl = document.getElementById('print-area');
+  const expRows = Object.entries(state.experts).map(([k, v]) => `
+    <tr>
+      <td class="font-bold uppercase">${k}</td>
+      <td>${escapeHtml(v.name || '—')}</td>
+      <td>${escapeHtml(v.degree || '—')}</td>
+      <td>${escapeHtml(v.specialty || '—')}</td>
+      <td>${escapeHtml(v.org || '—')}</td>
+      <td>${escapeHtml(v.date || '—')}</td>
+    </tr>
+  `).join('');
+
   const itemRows = getOrderedItemIds().map(id => {
     const i = state.items[id];
     return `
@@ -1162,7 +2098,132 @@ function exportCSV() {
       </tr>
     `;
   }).join('');
-// ... existing code ...
+
+  printEl.innerHTML = `
+    <div class="space-y-6">
+      <div class="text-center border-b-2 border-slate-800 pb-4">
+        <h1 class="text-xl font-bold uppercase">Báo cáo Chuyển ngữ - Back Pain Attitudes Questionnaire</h1>
+        <p class="text-xs text-slate-500 mt-1">Ngày xuất báo cáo: ${new Date().toLocaleDateString('vi-VN')}</p>
+      </div>
+      <div>
+        <h2 class="font-bold text-sm mb-2">I. Hồ sơ Chuyên gia Tham gia</h2>
+        <table>
+          <thead>
+            <tr><th>Vai trò</th><th>Họ và tên</th><th>Học vị</th><th>Chuyên ngành</th><th>Đơn vị</th><th>Ngày thực hiện</th></tr>
+          </thead>
+          <tbody>${expRows}</tbody>
+        </table>
+      </div>
+      <div class="page-break">
+        <h2 class="font-bold text-sm mb-2">II. Bảng Đối chiếu Toàn diện</h2>
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Bản gốc (EN)</th><th>T1 (VI)</th><th>T2 (VI)</th><th>T-12 (VI)</th><th>BT1 (EN)</th><th>BT2 (EN)</th><th>Tiền chính thức (VI)</th></tr>
+          </thead>
+          <tbody>${itemRows}</tbody>
+        </table>
+      </div>
+      <div class="page-break">
+        <h2 class="font-bold text-sm mb-3">III. Bộ câu hỏi Tiền chính thức (Pre-final)</h2>
+        ${buildPreFinalHTML()}
+      </div>
+    </div>
+  `;
+  window.print();
+}
+
+function printPreFinalOnly() {
+  document.getElementById('print-area').innerHTML = buildPreFinalHTML();
+  window.print();
+}
+
+function confirmAction(type) {
+  if (type === 'demo') {
+    openConfirmDialog(
+      'Xác nhận nạp dữ liệu mẫu',
+      'Hệ thống sẽ nạp dữ liệu minh họa lên Firebase cho một số mục để kiểm thử quy trình. Bạn có chắc chắn?',
+      loadDemoData
+    );
+  } else {
+    openConfirmDialog(
+      'Xác nhận đặt lại toàn bộ dữ liệu dịch',
+      'Toàn bộ dữ liệu dịch trên Firebase sẽ bị xóa trắng về trạng thái ban đầu (tài khoản vẫn được giữ nguyên). Bạn có chắc chắn?',
+      async () => {
+        state.items = createEmptyItemsMap();
+        state.itemDrafts = {};
+        if (isCloudConnected && db && fbUser) {
+          setSyncStatus('saving');
+          for (const meta of DEFAULT_SOURCE_ITEMS) {
+            await setDoc(getItemDoc(meta.id), state.items[meta.id]);
+          }
+          setSyncStatus('saved');
+        }
+        renderAll();
+        showToast('Đã đặt lại dữ liệu dịch về trạng thái ban đầu.', 'info');
+      }
+    );
+  }
+}
+
+async function loadDemoData() {
+  const demoSamples = {
+    TITLE:   { t1: 'Bộ câu hỏi Thái độ về Đau lưng - 10 mục', t2: 'Bảng câu hỏi Quan điểm về Đau lưng (10 mục)', t12: 'Bộ câu hỏi Thái độ về Đau lưng - 10 mục (Back-PAQ-10)', bt1: 'Back Pain Attitudes Questionnaire - 10 items', bt2: 'Questionnaire on Attitudes toward Back Pain - 10 items', preFinal: 'Bộ câu hỏi Thái độ về Đau lưng - 10 mục (Back-PAQ-10)' },
+    SCALE_1: { t1: 'Sai', t2: 'Không đúng', t12: 'Sai', bt1: 'False', bt2: 'Incorrect', preFinal: 'Sai' },
+    SCALE_2: { t1: 'Có thể sai', t2: 'Có vẻ không đúng', t12: 'Có thể sai', bt1: 'Possibly false', bt2: 'Maybe false', preFinal: 'Có thể sai' },
+    SCALE_3: { t1: 'Không chắc chắn', t2: 'Phân vân', t12: 'Không chắc chắn', bt1: 'Unsure', bt2: 'Not sure', preFinal: 'Không chắc chắn' },
+    SCALE_4: { t1: 'Có thể đúng', t2: 'Có vẻ đúng', t12: 'Có thể đúng', bt1: 'Possibly true', bt2: 'Maybe true', preFinal: 'Có thể đúng' },
+    SCALE_5: { t1: 'Đúng', t2: 'Hoàn toàn đúng', t12: 'Đúng', bt1: 'True', bt2: 'Correct', preFinal: 'Đúng' },
+    ITEM_1:  { t1: '1. Lưng của bạn rất dễ bị chấn thương', t1Note: 'Dùng từ chấn thương sát nghĩa y khoa', t2: '1. Lưng rất dễ bị tổn thương', t2Note: 'Tổn thương dễ hiểu hơn với người dân', t12: '1. Lưng của bạn rất dễ bị tổn thương', t12Note: 'Chọn "tổn thương" vì bao quát và dễ hiểu hơn', bt1: '1. Your back is very easy to injure', bt2: '1. It is easy to hurt your back', preFinal: '1. Lưng của bạn rất dễ bị tổn thương', expertNote: 'Phù hợp ngữ nghĩa và văn hóa.' }
+  };
+
+  setSyncStatus('saving');
+  for (const id of Object.keys(demoSamples)) {
+    if (state.items[id]) {
+      Object.assign(state.items[id], demoSamples[id]);
+      if (isCloudConnected && db && fbUser) {
+        await setDoc(getItemDoc(id), demoSamples[id], { merge: true });
+      }
+    }
+  }
+  setSyncStatus('saved');
+  renderAll();
+  showToast('Đã nạp dữ liệu mẫu lên Firebase thành công!', 'success');
+}
+
+// ============================================================================
+// 10. TIỆN ÍCH CHUNG
+// ============================================================================
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function escapeAttr(str) {
+  return String(str || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+  const colors = {
+    success: 'bg-emerald-600 text-white',
+    error: 'bg-rose-600 text-white',
+    info: 'bg-sky-700 text-white'
+  };
+  const toast = document.createElement('div');
+  toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium transition-all duration-300 ${colors[type] || colors.info}`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    setTimeout(() => toast.remove(), 300);
+  }, 3400);
+}
+
 // Gắn các hàm ra window để sự kiện inline trong HTML gọi được khi dùng ES Module
 Object.assign(window, {
   handleLoginSubmit,
