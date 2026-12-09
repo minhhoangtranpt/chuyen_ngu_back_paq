@@ -651,9 +651,30 @@ function confirmSaveItemDraft(id, afterSave = null) {
     showToast('Chưa kết nối Firebase.', 'error');
     return;
   }
+  const fieldLabels = {
+    t1: 'Bản dịch T1',
+    t1Note: 'Ghi chú',
+    t2: 'Bản dịch T2',
+    t2Note: 'Ghi chú',
+    t12: 'Bản tổng hợp T-12',
+    t12Note: 'Ghi chú',
+    bt1: 'Bản dịch ngược BT1',
+    bt1Note: 'Ghi chú',
+    bt2: 'Bản dịch ngược BT2',
+    bt2Note: 'Ghi chú',
+    preFinal: 'Bản Tiền chính thức',
+    expertNote: 'Ghi chú'
+  };
+  const draftEntries = Object.entries(state.itemDrafts[id] || {});
+  const changesText = draftEntries.length === 1
+    ? (String(draftEntries[0][1] || '').trim() || '(Trống)')
+    : draftEntries
+        .map(([k, v]) => `${fieldLabels[k] || k}: ${String(v || '').trim() || '(Trống)'}`)
+        .join('\n');
+
   openConfirmDialog(
     'Xác nhận lưu thay đổi',
-    'Bạn có chắc chắn muốn lưu các chỉnh sửa cho bản tiếng Việt?',
+    `Bạn có chắc chắn muốn lưu "${changesText}"?`,
     async () => {
       const patch = { ...state.itemDrafts[id] };
       const nowIso = new Date().toISOString();
