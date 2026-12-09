@@ -85,10 +85,7 @@ const DEFAULT_SOURCE_ITEMS = [
   { id: 'ITEM_7', group: 'C', groupLabel: 'Các phần & 10 mục', source: '7. Focussing on things other than your back helps you to recover from back pain' },
   { id: 'ITEM_8', group: 'C', groupLabel: 'Các phần & 10 mục', source: '8. Expecting your back pain to get better helps you to recover from back pain' },
   { id: 'ITEM_9', group: 'C', groupLabel: 'Các phần & 10 mục', source: '9. Once you have had back pain there is always a weakness' },
-  { id: 'ITEM_10', group: 'C', groupLabel: 'Các phần & 10 mục', source: '10. There is a high chance that an episode of back pain will not resolve' },
-
-  // Phần D: Nguồn trích dẫn
-  { id: 'ATTRIBUTION', group: 'D', groupLabel: 'Nguồn trích dẫn', source: 'This questionnaire is taken from: Darlow B, Perry M, Mathieson F, Stanley J, Melloh M, Marsh R, Baxter D, Dowell A (2013) The Development of the Back Pain Attitudes Questionnaire (Back-PAQ). BMJ Open.' }
+  { id: 'ITEM_10', group: 'C', groupLabel: 'Các phần & 10 mục', source: '10. There is a high chance that an episode of back pain will not resolve' }
 ];
 
 const ROLE_LABELS = {
@@ -218,8 +215,7 @@ const state = {
     t2: { name: '', degree: '', specialty: '', org: '', date: '' },
     t12: { name: '', degree: '', specialty: '', org: '', date: '' },
     bt1: { name: '', degree: '', specialty: '', org: '', date: '' },
-    bt2: { name: '', degree: '', specialty: '', org: '', date: '' },
-    chair: { name: '', degree: '', specialty: '', org: '', date: '' }
+    bt2: { name: '', degree: '', specialty: '', org: '', date: '' }
   },
   submissions: createEmptySubmissions(),
   items: createEmptyItemsMap(),
@@ -229,8 +225,20 @@ const state = {
 
 function getOrderedItemIds() {
   return Object.values(state.items)
+    .filter(i => i.id !== 'ATTRIBUTION')
     .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999))
     .map(i => i.id);
+}
+
+// Lấy số thứ tự (1-based) của mục thay cho mã ID
+function getItemOrdinal(itemId) {
+  const idx = getOrderedItemIds().indexOf(itemId);
+  return idx >= 0 ? idx + 1 : 0;
+}
+
+// Tự nhận diện và bỏ số thứ tự đầu câu (ví dụ "1. aaa" -> "aaa") khi hiển thị trong bảng dịch
+function stripLeadingNumber(text) {
+  return String(text || '').replace(/^\s*\d+\.\s*/, '');
 }
 
 // Lấy dữ liệu đã được dịch giả bấm "Gửi bản dịch" cho phần Tổng hợp T-12 & Hội đồng
@@ -596,8 +604,11 @@ function startRealtimeListeners() {
     (snap) => {
       if (snap.exists()) {
         const data = snap.data();
-        Object.keys(state.experts).forEach(k => {
-          if (data[k]) state.experts[k] = { ...state.experts[k], ...data[k] };
+        Object.keys(data).forEach(k => {
+          if (k === 'chair') return;
+          if (data[k] && typeof data[k] === 'object') {
+            state.experts[k] = { ...(state.experts[k] || {}), ...data[k] };
+          }
         });
         if (state.currentUser && state.activeTab === 'overview') {
           smartRefreshUI();
@@ -756,8 +767,12 @@ function confirmSubmitTranslation(roleKey) {
     if (val.length > 0) completedCount += 1;
   });
 
-  if (completedCount === 0) {
-    showToast('Bạn chưa dịch mục nào để gửi cho Điều phối viên.', 'error');
+  if (completedCount < totalCount) {
+    const missingCount = totalCount - completedCount;
+    showToast(
+      `Bạn phải hoàn thành tất cả ${totalCount} mục mới có thể gửi cho Điều phối viên (còn ${missingCount} mục chưa hoàn thành).`,
+      'error'
+    );
     return;
   }
 
@@ -767,12 +782,10 @@ function confirmSubmitTranslation(roleKey) {
     bt1: 'Dịch ngược BT1',
     bt2: 'Dịch ngược BT2'
   };
-  const missingCount = totalCount - completedCount;
-  const extraWarn = missingCount > 0 ? `\nLưu ý: Còn ${missingCount} mục chưa hoàn thành.` : '';
 
   openConfirmDialog(
     `Xác nhận gửi bản ${labelMap[roleKey]}`,
-    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch ${roleKey.toUpperCase()} (${completedCount}/${totalCount} mục đã dịch) cho Điều phối viên?${extraWarn}\nSau khi gửi, bản dịch sẽ được ghi nhận vào hệ thống tổng hợp của Điều phối viên.`,
+    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch ${roleKey.toUpperCase()} (${completedCount}/${totalCount} mục đã hoàn thành) cho Điều phối viên?\nSau khi gửi, bản dịch sẽ được ghi nhận vào hệ thống tổng hợp của Điều phối viên.`,
     async () => {
       try {
         const nowIso = new Date().toISOString();
@@ -831,9 +844,10 @@ function setExpertScore(id, score) {
   }
   const rubric = EXPERT_SCORE_RUBRIC.find(r => r.score === score);
   const memberKey = state.currentUser.id || fbUser.uid;
+  const itemNo = getItemOrdinal(id);
   openConfirmDialog(
     'Xác nhận chấm điểm Hội đồng',
-    `Bạn xác nhận chấm điểm ${score} (${rubric ? rubric.level : ''}) cho mục "${id}"?`,
+    `Bạn xác nhận chấm điểm ${score} (${rubric ? rubric.level : ''}) cho Mục ${itemNo}?`,
     async () => {
       const scoreEntry = {
         score,
@@ -846,7 +860,7 @@ function setExpertScore(id, score) {
       try {
         await setDoc(getItemDoc(id), { expertScores: { [memberKey]: scoreEntry } }, { merge: true });
         renderAll();
-        showToast(`Đã lưu điểm ${score} (${rubric.level}) cho mục ${id}.`, 'success');
+        showToast(`Đã lưu điểm ${score} (${rubric.level}) cho Mục ${itemNo}.`, 'success');
       } catch (err) {
         console.error('Error saving expert score:', err);
         showToast('Lỗi lưu điểm đánh giá lên Firebase.', 'error');
@@ -975,9 +989,6 @@ function renderAll() {
         <button onclick="confirmAction('demo')" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-800 transition">
           Nạp dữ liệu mẫu
         </button>
-        <button onclick="confirmAction('reset')" class="w-full text-left px-3 py-2 text-xs font-semibold rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-700 transition">
-          Đặt lại dữ liệu dịch
-        </button>
       `;
     }
   }
@@ -1031,13 +1042,13 @@ function renderOverview() {
         { label: 'Bản BT1', val: p.bt1, cnt: p.counts.bt1, subKey: 'bt1' },
         { label: 'Bản BT2', val: p.bt2, cnt: p.counts.bt2, subKey: 'bt2' }
       ]
-    },
-    {
-      step: 'Giai đoạn IV',
-      title: 'Hội đồng',
-      bars: [{ label: 'Pre-final', val: p.preFinal, cnt: p.counts.preFinal }]
-    }
-  ];
+  const expertMemberAccounts = state.accounts.filter(a => a.role === 'expert');
+  const expertMemberRoles = expertMemberAccounts.length > 0
+    ? expertMemberAccounts.map((acc, idx) => ({
+        key: `member_${acc.id}`,
+        title: `Thành viên Hội đồng ${idx + 1}`
+      }))
+    : [{ key: 'member_1', title: 'Thành viên Hội đồng 1' }];
 
   const expertRoles = [
     { key: 't1', title: 'Dịch giả xuôi T1' },
@@ -1045,7 +1056,7 @@ function renderOverview() {
     { key: 't12', title: 'Tổng hợp T-12' },
     { key: 'bt1', title: 'Dịch giả ngược BT1' },
     { key: 'bt2', title: 'Dịch giả ngược BT2' },
-    { key: 'chair', title: 'Chủ tịch Hội đồng' }
+    ...expertMemberRoles
   ];
 
   return `
@@ -1213,8 +1224,10 @@ function renderForward(activeT = 't1') {
   const safeIndex = clampItemIndex(filteredIds.length);
   const currentId = filteredIds[safeIndex];
   const item = currentId ? state.items[currentId] : null;
+  const itemNo = item ? getItemOrdinal(item.id) : 0;
   const savedTime = getFieldSavedTime(item, activeT);
   const submitted = isRoleSubmitted(activeT);
+  const isAllDone = p.total > 0 && p.counts[activeT] >= p.total;
 
   return `
     <div class="space-y-4">
@@ -1231,7 +1244,10 @@ function renderForward(activeT = 't1') {
             <button onclick="switchForwardSubTab('t1')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeT === 't1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T1</button>
             <button onclick="switchForwardSubTab('t2')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeT === 't2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản T2</button>
           ` : ''}
-          <button type="button" onclick="confirmSubmitTranslation('${activeT}')" class="px-4 py-2 text-sm font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+          <button type="button" onclick="openOriginalPreviewModal()" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 shadow-sm transition">
+            Xem bản gốc (EN)
+          </button>
+          <button type="button" onclick="confirmSubmitTranslation('${activeT}')" title="${isAllDone ? 'Gửi toàn bộ bản dịch cho Điều phối viên' : 'Cần hoàn thành tất cả các mục trước khi gửi'}" class="px-4 py-2 text-sm font-bold rounded-xl shadow-sm transition ${isAllDone ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-600'}">
             ${submitted ? 'Gửi lại bản dịch' : 'Gửi bản dịch'}
           </button>
         </div>
@@ -1248,10 +1264,12 @@ function renderForward(activeT = 't1') {
           <div class="flex flex-wrap items-center justify-between gap-2">
             ${showItemMeta ? `
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+                <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">Mục ${itemNo}</span>
                 <span class="text-sm font-medium text-sky-700">${item.groupLabel}</span>
               </div>
-            ` : '<div></div>'}
+            ` : `
+              <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-100 text-sky-900">Mục ${itemNo}</span>
+            `}
             <div class="flex items-center gap-2 flex-wrap">
               ${savedTime ? `<span class="text-xs font-medium text-slate-500">Lưu lúc ${savedTime}</span>` : ''}
               ${(item[activeT] || '').trim() ? '<span class="text-sm font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch</span>' : '<span class="text-sm font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch</span>'}
@@ -1261,7 +1279,7 @@ function renderForward(activeT = 't1') {
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="flex flex-col">
               <label class="block text-sm font-semibold text-sky-950 mb-1.5">Bản gốc Tiếng Anh</label>
-              <div class="w-full flex-1 min-h-[5.5rem] px-3.5 py-2.5 text-base leading-relaxed rounded-xl border border-sky-200 bg-sky-50/60 text-sky-950 whitespace-pre-wrap">${escapeHtml(item.source)}</div>
+              <div class="w-full flex-1 min-h-[5.5rem] px-3.5 py-2.5 text-base leading-relaxed rounded-xl border border-sky-200 bg-sky-50/60 text-sky-950 whitespace-pre-wrap">${escapeHtml(stripLeadingNumber(item.source))}</div>
             </div>
             <div class="flex flex-col">
               <label class="block text-sm font-semibold text-sky-950 mb-1.5">Bản dịch Tiếng Việt (${activeT.toUpperCase()})</label>
@@ -1287,6 +1305,7 @@ function renderSynthesis() {
   const safeIndex = clampItemIndex(filteredIds.length);
   const currentId = filteredIds[safeIndex];
   const item = currentId ? state.items[currentId] : null;
+  const itemNo = item ? getItemOrdinal(item.id) : 0;
   const savedTime = getFieldSavedTime(item, 't12');
 
   const t1Submitted = isRoleSubmitted('t1');
@@ -1323,7 +1342,7 @@ function renderSynthesis() {
         <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2">
             <div class="flex items-center gap-2">
-              <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+              <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">Mục ${itemNo}</span>
               <span class="text-sm font-medium text-sky-700">${item.groupLabel}</span>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
@@ -1341,7 +1360,7 @@ function renderSynthesis() {
               <p class="text-base text-slate-800">
                 ${!t1Submitted
                   ? '<em class="text-amber-700">Dịch giả T1 chưa bấm "Gửi bản dịch".</em>'
-                  : (t1Data && t1Data.text ? escapeHtml(t1Data.text) : '<em class="text-slate-400">Trống</em>')}
+                  : (t1Data && t1Data.text ? escapeHtml(stripLeadingNumber(t1Data.text)) : '<em class="text-slate-400">Trống</em>')}
               </p>
               ${t1Submitted && t1Data && t1Data.note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-sky-100"><strong>Ghi chú T1:</strong> ${escapeHtml(t1Data.note)}</p>` : ''}
             </div>
@@ -1354,7 +1373,7 @@ function renderSynthesis() {
               <p class="text-base text-slate-800">
                 ${!t2Submitted
                   ? '<em class="text-amber-700">Dịch giả T2 chưa bấm "Gửi bản dịch".</em>'
-                  : (t2Data && t2Data.text ? escapeHtml(t2Data.text) : '<em class="text-slate-400">Trống</em>')}
+                  : (t2Data && t2Data.text ? escapeHtml(stripLeadingNumber(t2Data.text)) : '<em class="text-slate-400">Trống</em>')}
               </p>
               ${t2Submitted && t2Data && t2Data.note ? `<p class="text-xs text-slate-500 mt-1.5 pt-1.5 border-t border-blue-100"><strong>Ghi chú T2:</strong> ${escapeHtml(t2Data.note)}</p>` : ''}
             </div>
@@ -1363,7 +1382,7 @@ function renderSynthesis() {
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="flex flex-col">
               <label class="block text-sm font-semibold text-sky-950 mb-1.5">Bản gốc Tiếng Anh</label>
-              <div class="w-full flex-1 min-h-[5.5rem] px-3.5 py-2.5 text-base leading-relaxed rounded-xl border border-sky-200 bg-sky-50/60 text-sky-950 whitespace-pre-wrap">${escapeHtml(item.source)}</div>
+              <div class="w-full flex-1 min-h-[5.5rem] px-3.5 py-2.5 text-base leading-relaxed rounded-xl border border-sky-200 bg-sky-50/60 text-sky-950 whitespace-pre-wrap">${escapeHtml(stripLeadingNumber(item.source))}</div>
             </div>
             <div class="flex flex-col">
               <label class="block text-sm font-semibold text-sky-950 mb-1.5">Bản tổng hợp Tiếng Việt (T-12)</label>
@@ -1391,8 +1410,10 @@ function renderBack(activeBT = 'bt1') {
   const safeIndex = clampItemIndex(filteredIds.length);
   const currentId = filteredIds[safeIndex];
   const item = currentId ? state.items[currentId] : null;
+  const itemNo = item ? getItemOrdinal(item.id) : 0;
   const savedTime = getFieldSavedTime(item, activeBT);
   const submitted = isRoleSubmitted(activeBT);
+  const isAllDone = p.total > 0 && p.counts[activeBT] >= p.total;
 
   return `
     <div class="space-y-4">
@@ -1409,7 +1430,7 @@ function renderBack(activeBT = 'bt1') {
             <button onclick="switchBackSubTab('bt1')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT1</button>
             <button onclick="switchBackSubTab('bt2')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT2</button>
           ` : ''}
-          <button type="button" onclick="confirmSubmitTranslation('${activeBT}')" class="px-4 py-2 text-sm font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+          <button type="button" onclick="confirmSubmitTranslation('${activeBT}')" title="${isAllDone ? 'Gửi toàn bộ bản dịch cho Điều phối viên' : 'Cần hoàn thành tất cả các mục trước khi gửi'}" class="px-4 py-2 text-sm font-bold rounded-xl shadow-sm transition ${isAllDone ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-600'}">
             ${submitted ? 'Gửi lại bản dịch' : 'Gửi bản dịch'}
           </button>
         </div>
@@ -1426,10 +1447,12 @@ function renderBack(activeBT = 'bt1') {
           <div class="flex flex-wrap items-center justify-between gap-2">
             ${showItemMeta ? `
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+                <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">Mục ${itemNo}</span>
                 <span class="text-sm font-medium text-sky-700">${item.groupLabel}</span>
               </div>
-            ` : '<div></div>'}
+            ` : `
+              <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-100 text-sky-900">Mục ${itemNo}</span>
+            `}
             <div class="flex items-center gap-2 flex-wrap">
               ${savedTime ? `<span class="text-xs font-medium text-slate-500">Lưu lúc ${savedTime}</span>` : ''}
               ${(item[activeBT] || '').trim() ? '<span class="text-sm font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">✓ Đã dịch ngược</span>' : '<span class="text-sm font-semibold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full">Chưa dịch ngược</span>'}
@@ -1440,7 +1463,7 @@ function renderBack(activeBT = 'bt1') {
             <div class="flex flex-col">
               <label class="block text-sm font-semibold text-sky-950 mb-1.5">Bản Tiếng Việt (T-12)</label>
               <div class="w-full flex-1 min-h-[5.5rem] px-3.5 py-2.5 text-base leading-relaxed rounded-xl border border-sky-200 bg-sky-50/60 text-sky-950 whitespace-pre-wrap">
-                ${item.t12 ? escapeHtml(item.t12) : '<span class="text-rose-600 italic font-normal">Chưa có nội dung bản tổng hợp T-12.</span>'}
+                ${item.t12 ? escapeHtml(stripLeadingNumber(item.t12)) : '<span class="text-rose-600 italic font-normal">Chưa có nội dung bản tổng hợp T-12.</span>'}
               </div>
             </div>
             <div class="flex flex-col">
@@ -1468,6 +1491,7 @@ function renderExpert() {
   const safeIndex = clampItemIndex(filteredIds.length);
   const currentId = filteredIds[safeIndex];
   const item = currentId ? state.items[currentId] : null;
+  const itemNo = item ? getItemOrdinal(item.id) : 0;
   const savedTime = getFieldSavedTime(item, 'preFinal');
   const memberKey = state.currentUser ? (state.currentUser.id || (fbUser && fbUser.uid)) : '';
   const allScores = item && item.expertScores ? Object.entries(item.expertScores) : [];
@@ -1506,13 +1530,38 @@ function renderExpert() {
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-2">
             ${showItemMeta ? `
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">${item.id}</span>
+                <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-500 text-white">Mục ${itemNo}</span>
                 <span class="text-sm font-medium text-sky-700">${item.groupLabel}</span>
               </div>
-            ` : '<div></div>'}
+            ` : `
+              <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-100 text-sky-900">Mục ${itemNo}</span>
+            `}
             <div class="flex items-center gap-3 flex-wrap">
               ${savedTime ? `<span class="text-xs font-medium text-slate-500">Lưu lúc ${savedTime}</span>` : ''}
               <button onclick="copyToField('${item.id}', 't12', 'preFinal')" class="text-sm font-semibold text-sky-700 hover:underline">Chép T-12 sang Tiền chính thức →</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-sm">
+            <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
+              <div class="font-bold text-blue-800 mb-0.5">T1 (VI)</div>
+              <div class="text-slate-800">${!isRoleSubmitted('t1') ? '<em class="text-amber-700">Chưa gửi</em>' : (t1Data && t1Data.text ? escapeHtml(stripLeadingNumber(t1Data.text)) : '<em class="text-slate-400">Trống</em>')}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-100">
+              <div class="font-bold text-blue-800 mb-0.5">T2 (VI)</div>
+              <div class="text-slate-800">${!isRoleSubmitted('t2') ? '<em class="text-amber-700">Chưa gửi</em>' : (t2Data && t2Data.text ? escapeHtml(stripLeadingNumber(t2Data.text)) : '<em class="text-slate-400">Trống</em>')}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
+              <div class="font-bold text-amber-900 mb-0.5">BT1 (EN)</div>
+              <div class="text-slate-800">${!isRoleSubmitted('bt1') ? '<em class="text-amber-700">Chưa gửi</em>' : (bt1Data && bt1Data.text ? escapeHtml(stripLeadingNumber(bt1Data.text)) : '<em class="text-slate-400">Trống</em>')}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-amber-50/50 border border-amber-200/70">
+              <div class="font-bold text-amber-900 mb-0.5">BT2 (EN)</div>
+              <div class="text-slate-800">${!isRoleSubmitted('bt2') ? '<em class="text-amber-700">Chưa gửi</em>' : (bt2Data && bt2Data.text ? escapeHtml(stripLeadingNumber(bt2Data.text)) : '<em class="text-slate-400">Trống</em>')}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-sky-100/60 border border-sky-200 md:col-span-2">
+              <div class="font-bold text-sky-900 mb-0.5">Tổng hợp T-12 (VI)</div>
+              <div class="text-slate-900 font-medium">${item.t12 ? escapeHtml(stripLeadingNumber(item.t12)) : '<em class="text-slate-400">Trống</em>'}</div>
             </div>
           </div>
 
@@ -1580,7 +1629,7 @@ function renderExpert() {
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
             <div class="flex flex-col">
               <label class="block text-sm font-semibold text-sky-950 mb-1.5">Bản gốc Tiếng Anh</label>
-              <div class="w-full flex-1 min-h-[5.5rem] px-3.5 py-2.5 text-base leading-relaxed rounded-xl border border-sky-200 bg-sky-50/60 text-sky-950 whitespace-pre-wrap">${escapeHtml(item.source)}</div>
+              <div class="w-full flex-1 min-h-[5.5rem] px-3.5 py-2.5 text-base leading-relaxed rounded-xl border border-sky-200 bg-sky-50/60 text-sky-950 whitespace-pre-wrap">${escapeHtml(stripLeadingNumber(item.source))}</div>
             </div>
             <div class="flex flex-col">
               <label class="block text-sm font-semibold text-sky-950 mb-1.5">Bản Tiền chính thức (Pre-final)</label>
@@ -1617,35 +1666,38 @@ function renderItemStepperBar(filteredIds, currentIdx, targetField) {
   const total = filteredIds.length;
   const currentId = filteredIds[currentIdx];
   return `
-    <div class="bg-white rounded-2xl p-3.5 border border-sky-100 shadow-sm space-y-2.5">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-sm font-bold text-sky-950">
+    <div class="bg-white rounded-2xl p-3.5 border border-sky-100 shadow-sm space-y-3">
+      <!-- Tầng 1: Thứ tự các mục -->
+      <div class="space-y-2">
+        <div class="text-sm font-bold text-sky-950">
           Đang xem mục <span class="text-sky-600">${currentIdx + 1}</span> / ${total}
-        </span>
-        <div class="flex items-center gap-2">
-          <button onclick="prevItem('${currentId}')" ${currentIdx === 0 ? 'disabled' : ''} class="px-3.5 py-1.5 text-sm font-semibold rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-40 disabled:cursor-not-allowed text-sky-900 transition">
-            ← Mục trước
-          </button>
-          <button onclick="nextItem(${total}, '${currentId}')" ${currentIdx >= total - 1 ? 'disabled' : ''} class="px-3.5 py-1.5 text-sm font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 disabled:opacity-40 disabled:cursor-not-allowed text-white transition">
-            Mục tiếp theo →
-          </button>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          ${filteredIds.map((id, idx) => {
+            const isCurrent = idx === currentIdx;
+            const isDone = (state.items[id]?.[targetField] || '').trim().length > 0;
+            const cls = isCurrent
+              ? 'bg-sky-500 text-white border-sky-600 ring-2 ring-sky-200'
+              : (isDone
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                : 'bg-sky-50/40 text-slate-600 border-sky-100 hover:bg-sky-100');
+            return `
+              <button onclick="goToItem(${idx}, '${currentId}')" title="Mục ${idx + 1}" class="px-2.5 py-1 text-xs font-semibold rounded-md border transition ${cls}">
+                ${idx + 1}
+              </button>
+            `;
+          }).join('')}
         </div>
       </div>
-      <div class="flex flex-wrap gap-1.5">
-        ${filteredIds.map((id, idx) => {
-          const isCurrent = idx === currentIdx;
-          const isDone = (state.items[id]?.[targetField] || '').trim().length > 0;
-          const cls = isCurrent
-            ? 'bg-sky-500 text-white border-sky-600 ring-2 ring-sky-200'
-            : (isDone
-              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-              : 'bg-sky-50/40 text-slate-600 border-sky-100 hover:bg-sky-100');
-          return `
-            <button onclick="goToItem(${idx}, '${currentId}')" title="${id}" class="px-2.5 py-1 text-xs font-semibold rounded-md border transition ${cls}">
-              ${idx + 1}
-            </button>
-          `;
-        }).join('')}
+
+      <!-- Tầng 2: Nút Mục trước (trái) và Mục sau (phải) -->
+      <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-sky-100">
+        <button onclick="prevItem('${currentId}')" ${currentIdx === 0 ? 'disabled' : ''} class="px-4 py-1.5 text-sm font-semibold rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-40 disabled:cursor-not-allowed text-sky-900 transition">
+          ← Mục trước
+        </button>
+        <button onclick="nextItem(${total}, '${currentId}')" ${currentIdx >= total - 1 ? 'disabled' : ''} class="px-4 py-1.5 text-sm font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 disabled:opacity-40 disabled:cursor-not-allowed text-white transition">
+          Mục sau →
+        </button>
       </div>
     </div>
   `;
@@ -1857,8 +1909,8 @@ async function saveAccountForm(e) {
       if (isCloudConnected && db && fbUser) {
         try {
           await setDoc(getAccountDoc(id), accData, { merge: true });
-          const expKey = accData.role === 'expert' ? 'chair' : accData.role;
-          if (state.experts[expKey]) {
+          const expKey = accData.role === 'expert' ? `member_${id}` : accData.role;
+          if (expKey && (accData.role === 'expert' || state.experts[expKey])) {
             await setDoc(getExpertsDoc(), {
               [expKey]: {
                 name: accData.name,
@@ -1940,7 +1992,7 @@ function openSourceModal() {
     const item = state.items[id];
     return `
       <div class="flex flex-col sm:flex-row sm:items-center gap-2" data-source-row="${escapeHtml(item.id)}">
-        <span class="w-28 shrink-0 text-xs font-bold text-sky-900">${idx + 1}. ${escapeHtml(item.id)}</span>
+        <span class="w-20 shrink-0 text-xs font-bold text-sky-900">Mục ${idx + 1}</span>
         <input type="text" data-source-id="${escapeHtml(item.id)}" value="${escapeHtml(item.source)}" class="flex-1 px-3 py-1.5 text-sm rounded-lg border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
       </div>
     `;
@@ -1983,10 +2035,10 @@ function buildPreFinalHTML() {
   };
 
   const sections = [
-    { secId: 'SEC_1', items: ['ITEM_1', 'ITEM_2'] },
-    { secId: 'SEC_2', items: ['ITEM_3', 'ITEM_4'] },
-    { secId: 'SEC_3', items: ['ITEM_5', 'ITEM_6'] },
-    { secId: 'SEC_4', items: ['ITEM_7', 'ITEM_8', 'ITEM_9', 'ITEM_10'] }
+    { secId: 'SEC_1', items: [{ id: 'ITEM_1', num: 1 }, { id: 'ITEM_2', num: 2 }] },
+    { secId: 'SEC_2', items: [{ id: 'ITEM_3', num: 3 }, { id: 'ITEM_4', num: 4 }] },
+    { secId: 'SEC_3', items: [{ id: 'ITEM_5', num: 5 }, { id: 'ITEM_6', num: 6 }] },
+    { secId: 'SEC_4', items: [{ id: 'ITEM_7', num: 7 }, { id: 'ITEM_8', num: 8 }, { id: 'ITEM_9', num: 9 }, { id: 'ITEM_10', num: 10 }] }
   ];
 
   return `
@@ -2013,9 +2065,9 @@ function buildPreFinalHTML() {
               </tr>
             </thead>
             <tbody>
-              ${sec.items.map(itemId => `
+              ${sec.items.map(itObj => `
                 <tr class="border-b border-slate-200">
-                  <td class="py-2.5 pr-2 font-medium text-slate-800">${getTxt(itemId)}</td>
+                  <td class="py-2.5 pr-2 font-medium text-slate-800">${itObj.num}. ${stripLeadingNumber(getTxt(itObj.id))}</td>
                   <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
                   <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
                   <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
@@ -2027,12 +2079,75 @@ function buildPreFinalHTML() {
           </table>
         </div>
       `).join('')}
-
-      <div class="pt-3 border-t border-slate-200 text-[11px] text-slate-500 italic">
-        ${getTxt('ATTRIBUTION')}
-      </div>
     </div>
   `;
+}
+
+// Xem toàn bộ bản gốc tiếng Anh (chỉ dành cho 2 trang dịch xuôi & Điều phối viên, cấm trang dịch ngược)
+function buildOriginalSourceHTML() {
+  const getSrc = (id) => {
+    const it = state.items[id];
+    if (!it) return '';
+    return escapeHtml((it.source || '').trim());
+  };
+
+  const sections = [
+    { secId: 'SEC_1', items: [{ id: 'ITEM_1', num: 1 }, { id: 'ITEM_2', num: 2 }] },
+    { secId: 'SEC_2', items: [{ id: 'ITEM_3', num: 3 }, { id: 'ITEM_4', num: 4 }] },
+    { secId: 'SEC_3', items: [{ id: 'ITEM_5', num: 5 }, { id: 'ITEM_6', num: 6 }] },
+    { secId: 'SEC_4', items: [{ id: 'ITEM_7', num: 7 }, { id: 'ITEM_8', num: 8 }, { id: 'ITEM_9', num: 9 }, { id: 'ITEM_10', num: 10 }] }
+  ];
+
+  return `
+    <div class="bg-white p-6 sm:p-8 rounded-xl border border-sky-200 shadow-sm max-w-3xl mx-auto text-slate-900 space-y-5">
+      <div class="border-b-2 border-sky-800 pb-3">
+        <h2 class="text-xl font-bold text-sky-950">${getSrc('TITLE')}</h2>
+        <p class="text-xs text-slate-600 mt-1">${getSrc('INST_1')} • ${getSrc('INST_2')} • ${getSrc('INST_3')}</p>
+      </div>
+
+      ${sections.map(sec => `
+        <div class="space-y-2">
+          <div class="bg-sky-50 px-3 py-1.5 font-bold text-xs uppercase tracking-wide text-sky-950 rounded">
+            ${getSrc(sec.secId)}
+          </div>
+          <table class="w-full border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-slate-300 text-slate-600">
+                <th class="text-left py-2 pr-2 font-medium w-1/2">${getSrc('SCALE_PROMPT')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getSrc('SCALE_1')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getSrc('SCALE_2')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getSrc('SCALE_3')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getSrc('SCALE_4')}</th>
+                <th class="text-center py-2 px-1 w-[10%]">${getSrc('SCALE_5')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${sec.items.map(itObj => `
+                <tr class="border-b border-slate-200">
+                  <td class="py-2.5 pr-2 font-medium text-slate-800">${itObj.num}. ${stripLeadingNumber(getSrc(itObj.id))}</td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function openOriginalPreviewModal() {
+  if (CURRENT_PAGE === 'bt1' || CURRENT_PAGE === 'bt2') {
+    showToast('Trang dịch ngược không được phép xem bản gốc Tiếng Anh.', 'error');
+    return;
+  }
+  const body = document.getElementById('original-preview-modal-body');
+  if (body) body.innerHTML = buildOriginalSourceHTML();
+  openModal('original-preview-modal');
 }
 
 function openPreviewModal() {
@@ -2134,13 +2249,13 @@ function handleImportJSON(event) {
 
 function exportCSV() {
   const headers = [
-    'ID', 'Nhom', 'Ban_Goc_EN', 'T1_VI', 'Ghi_Chu_T1', 'T2_VI', 'Ghi_Chu_T2',
+    'STT', 'Nhom', 'Ban_Goc_EN', 'T1_VI', 'Ghi_Chu_T1', 'T2_VI', 'Ghi_Chu_T2',
     'Tong_Hop_T12', 'Ghi_Chu_T12', 'BT1_EN', 'Ghi_Chu_BT1', 'BT2_EN', 'Ghi_Chu_BT2',
     'Diem_Hoi_Dong_TB', 'Chi_Tiet_Diem_Hoi_Dong',
     'Tien_Chinh_Thuc_PreFinal', 'Ghi_Chu_Hoi_Dong'
   ];
   const esc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
-  const rows = getOrderedItemIds().map(id => {
+  const rows = getOrderedItemIds().map((id, idx) => {
     const i = state.items[id];
     const t1Sub = getSubmittedItemData('t1', id);
     const t2Sub = getSubmittedItemData('t2', id);
@@ -2150,14 +2265,14 @@ function exportCSV() {
     const avg = scores.length ? (scores.reduce((s, x) => s + Number(x.score || 0), 0) / scores.length).toFixed(2) : '';
     const detail = scores.map(x => `${x.name}: ${x.score}`).join('; ');
     return [
-      i.id, i.groupLabel, i.source,
-      t1Sub ? t1Sub.text : '', t1Sub ? t1Sub.note : '',
-      t2Sub ? t2Sub.text : '', t2Sub ? t2Sub.note : '',
-      i.t12, i.t12Note,
-      bt1Sub ? bt1Sub.text : '', bt1Sub ? bt1Sub.note : '',
-      bt2Sub ? bt2Sub.text : '', bt2Sub ? bt2Sub.note : '',
+      idx + 1, i.groupLabel, stripLeadingNumber(i.source),
+      t1Sub ? stripLeadingNumber(t1Sub.text) : '', t1Sub ? t1Sub.note : '',
+      t2Sub ? stripLeadingNumber(t2Sub.text) : '', t2Sub ? t2Sub.note : '',
+      stripLeadingNumber(i.t12), i.t12Note,
+      bt1Sub ? stripLeadingNumber(bt1Sub.text) : '', bt1Sub ? bt1Sub.note : '',
+      bt2Sub ? stripLeadingNumber(bt2Sub.text) : '', bt2Sub ? bt2Sub.note : '',
       avg, detail,
-      i.preFinal, i.expertNote
+      stripLeadingNumber(i.preFinal), i.expertNote
     ].map(esc).join(',');
   });
 
@@ -2177,18 +2292,31 @@ function exportCSV() {
 function printFullReport() {
   const printEl = document.getElementById('print-area');
   if (!printEl) return;
-  const expRows = Object.entries(state.experts).map(([k, v]) => `
-    <tr>
-      <td class="font-bold uppercase">${k}</td>
-      <td>${escapeHtml(v.name || '—')}</td>
-      <td>${escapeHtml(v.degree || '—')}</td>
-      <td>${escapeHtml(v.specialty || '—')}</td>
-      <td>${escapeHtml(v.org || '—')}</td>
-      <td>${escapeHtml(v.date || '—')}</td>
-    </tr>
-  `).join('');
+  const expertRoleNames = {
+    t1: 'Dịch giả xuôi T1',
+    t2: 'Dịch giả xuôi T2',
+    t12: 'Tổng hợp T-12',
+    bt1: 'Dịch giả ngược BT1',
+    bt2: 'Dịch giả ngược BT2'
+  };
+  let memberIdx = 0;
+  const expRows = Object.entries(state.experts)
+    .filter(([k]) => k !== 'chair')
+    .map(([k, v]) => {
+      const label = expertRoleNames[k] || `Thành viên Hội đồng ${++memberIdx}`;
+      return `
+        <tr>
+          <td class="font-bold">${escapeHtml(label)}</td>
+          <td>${escapeHtml(v.name || '—')}</td>
+          <td>${escapeHtml(v.degree || '—')}</td>
+          <td>${escapeHtml(v.specialty || '—')}</td>
+          <td>${escapeHtml(v.org || '—')}</td>
+          <td>${escapeHtml(v.date || '—')}</td>
+        </tr>
+      `;
+    }).join('');
 
-  const itemRows = getOrderedItemIds().map(id => {
+  const itemRows = getOrderedItemIds().map((id, idx) => {
     const i = state.items[id];
     const t1Sub = getSubmittedItemData('t1', id);
     const t2Sub = getSubmittedItemData('t2', id);
@@ -2196,14 +2324,14 @@ function printFullReport() {
     const bt2Sub = getSubmittedItemData('bt2', id);
     return `
       <tr>
-        <td class="font-bold">${i.id}</td>
-        <td>${escapeHtml(i.source)}</td>
-        <td>${escapeHtml(t1Sub ? t1Sub.text : '')}</td>
-        <td>${escapeHtml(t2Sub ? t2Sub.text : '')}</td>
-        <td class="font-semibold">${escapeHtml(i.t12)}</td>
-        <td>${escapeHtml(bt1Sub ? bt1Sub.text : '')}</td>
-        <td>${escapeHtml(bt2Sub ? bt2Sub.text : '')}</td>
-        <td class="font-bold">${escapeHtml(i.preFinal)}</td>
+        <td class="font-bold">${idx + 1}</td>
+        <td>${escapeHtml(stripLeadingNumber(i.source))}</td>
+        <td>${escapeHtml(t1Sub ? stripLeadingNumber(t1Sub.text) : '')}</td>
+        <td>${escapeHtml(t2Sub ? stripLeadingNumber(t2Sub.text) : '')}</td>
+        <td class="font-semibold">${escapeHtml(stripLeadingNumber(i.t12))}</td>
+        <td>${escapeHtml(bt1Sub ? stripLeadingNumber(bt1Sub.text) : '')}</td>
+        <td>${escapeHtml(bt2Sub ? stripLeadingNumber(bt2Sub.text) : '')}</td>
+        <td class="font-bold">${escapeHtml(stripLeadingNumber(i.preFinal))}</td>
       </tr>
     `;
   }).join('');
@@ -2227,7 +2355,7 @@ function printFullReport() {
         <h2 class="font-bold text-sm mb-2">II. Bảng Đối chiếu Toàn diện</h2>
         <table>
           <thead>
-            <tr><th>ID</th><th>Bản gốc (EN)</th><th>T1 (VI)</th><th>T2 (VI)</th><th>T-12 (VI)</th><th>BT1 (EN)</th><th>BT2 (EN)</th><th>Tiền chính thức (VI)</th></tr>
+            <tr><th>STT</th><th>Bản gốc (EN)</th><th>T1 (VI)</th><th>T2 (VI)</th><th>T-12 (VI)</th><th>BT1 (EN)</th><th>BT2 (EN)</th><th>Tiền chính thức (VI)</th></tr>
           </thead>
           <tbody>${itemRows}</tbody>
         </table>
@@ -2248,30 +2376,20 @@ function printPreFinalOnly() {
   window.print();
 }
 
+function printOriginalOnly() {
+  if (CURRENT_PAGE === 'bt1' || CURRENT_PAGE === 'bt2') return;
+  const printEl = document.getElementById('print-area');
+  if (!printEl) return;
+  printEl.innerHTML = buildOriginalSourceHTML();
+  window.print();
+}
+
 function confirmAction(type) {
   if (type === 'demo') {
     openConfirmDialog(
       'Xác nhận nạp dữ liệu mẫu',
       'Hệ thống sẽ nạp dữ liệu minh họa lên Firebase cho một số mục để kiểm thử quy trình. Bạn có chắc chắn?',
       loadDemoData
-    );
-  } else {
-    openConfirmDialog(
-      'Xác nhận đặt lại toàn bộ dữ liệu dịch',
-      'Toàn bộ dữ liệu dịch và trạng thái gửi bản dịch trên Firebase sẽ bị xóa trắng về trạng thái ban đầu (tài khoản vẫn được giữ nguyên). Bạn có chắc chắn?',
-      async () => {
-        state.items = createEmptyItemsMap();
-        state.submissions = createEmptySubmissions();
-        state.itemDrafts = {};
-        if (isCloudConnected && db && fbUser) {
-          for (const meta of DEFAULT_SOURCE_ITEMS) {
-            await setDoc(getItemDoc(meta.id), state.items[meta.id]);
-          }
-          await setDoc(getSubmissionsDoc(), state.submissions);
-        }
-        renderAll();
-        showToast('Đã đặt lại dữ liệu dịch về trạng thái ban đầu.', 'info');
-      }
     );
   }
 }
@@ -2382,6 +2500,7 @@ Object.assign(window, {
   saveSourceItems,
   openExportModal,
   openPreviewModal,
+  openOriginalPreviewModal,
   openAccountModal,
   saveAccountForm,
   confirmDeleteAccount,
@@ -2391,6 +2510,7 @@ Object.assign(window, {
   exportCSV,
   printFullReport,
   printPreFinalOnly,
+  printOriginalOnly,
   confirmAction
 });
 
