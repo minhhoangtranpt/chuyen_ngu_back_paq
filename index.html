@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-  <!-- Cấu hình bảng màu học thuật -->
+  <!-- Cấu hình bảng màu xanh dương nhạt chủ đạo -->
   <script>
     tailwind.config = {
       theme: {
@@ -23,16 +23,16 @@
           },
           colors: {
             navy: {
-              800: '#163a5c',
-              900: '#0f2942',
-              950: '#091b2d',
+              800: '#0284c7',
+              900: '#0369a1',
+              950: '#0c4a6e',
             },
             medical: {
-              50: '#f0fdfa',
-              100: '#ccfbf1',
-              500: '#14b8a6',
-              600: '#0d9488',
-              700: '#0f766e',
+              50: '#f0f9ff',
+              100: '#e0f2fe',
+              500: '#38bdf8',
+              600: '#0ea5e9',
+              700: '#0284c7',
             }
           }
         }
@@ -46,49 +46,49 @@
 <body class="min-h-screen flex flex-col">
 
   <!-- ==================== MÀN HÌNH ĐANG TẢI ==================== -->
-  <div id="loading-screen" class="no-print fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-900/95 text-white p-6">
-    <div class="w-12 h-12 rounded-2xl bg-medical-600 flex items-center justify-center mb-4 animate-pulse shadow-lg">
+  <div id="loading-screen" class="no-print fixed inset-0 z-50 flex flex-col items-center justify-center bg-sky-50/95 text-sky-950 p-6">
+    <div class="w-12 h-12 rounded-2xl bg-sky-500 flex items-center justify-center mb-4 animate-pulse shadow-lg">
       <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
       </svg>
     </div>
     <h2 class="text-lg font-bold tracking-tight">Đang khởi tạo hệ thống Beaton Back-PAQ-10...</h2>
-    <p id="loading-subtitle" class="text-xs text-slate-300 mt-1">Đang kiểm tra kết nối Firebase và danh sách tài khoản chuyên gia</p>
+    <p id="loading-subtitle" class="text-xs text-sky-700 mt-1">Đang kiểm tra kết nối Firebase và danh sách tài khoản chuyên gia</p>
   </div>
 
   <!-- ==================== MÀN HÌNH ĐĂNG NHẬP ==================== -->
-  <div id="login-screen" class="no-print hidden min-h-screen flex-1 flex items-center justify-center bg-gradient-to-br from-navy-950 via-navy-900 to-slate-900 p-4 sm:p-6">
-    <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-5 bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200/20">
+  <div id="login-screen" class="no-print hidden min-h-screen flex-1 flex items-center justify-center bg-gradient-to-br from-sky-100 via-blue-50 to-sky-200 p-4 sm:p-6">
+    <div class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-5 bg-white rounded-3xl shadow-xl overflow-hidden border border-sky-200">
       <!-- Cột thông tin bên trái -->
-      <div class="lg:col-span-2 bg-gradient-to-b from-navy-900 to-navy-800 text-white p-6 sm:p-8 flex flex-col justify-between gap-6">
+      <div class="lg:col-span-2 bg-gradient-to-b from-sky-200 via-sky-100 to-blue-100 text-sky-950 p-6 sm:p-8 flex flex-col justify-between gap-6 border-b lg:border-b-0 lg:border-r border-sky-200">
         <div class="space-y-4">
-          <div class="w-12 h-12 rounded-2xl bg-medical-600 flex items-center justify-center shadow-inner">
+          <div class="w-12 h-12 rounded-2xl bg-sky-500 flex items-center justify-center shadow-sm">
             <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
           </div>
           <div>
-            <span class="inline-block px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-medical-600/30 text-teal-200 border border-teal-400/30 mb-2">
+            <span class="inline-block px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-white/80 text-sky-800 border border-sky-300 mb-2">
               Beaton et al. (2000) • Firebase Sync
             </span>
-            <h1 class="text-2xl font-bold leading-snug">Thích nghi Xuyên văn hóa Back-PAQ-10</h1>
-            <p class="text-xs text-slate-300 mt-2 leading-relaxed">
-              Đăng nhập bằng tài khoản được Điều phối viên cấp. Hệ thống sẽ <strong>tự động nhận dạng vai trò</strong>, kích hoạt chế độ làm mù (Blinded Mode) nếu cần và đồng bộ dữ liệu theo thời gian thực.
+            <h1 class="text-2xl font-bold leading-snug text-sky-950">Thích nghi Xuyên văn hóa Back-PAQ-10</h1>
+            <p class="text-xs text-sky-800 mt-2 leading-relaxed">
+              Đăng nhập bằng tài khoản được Điều phối viên cấp. Hệ thống sẽ <strong>tự động nhận dạng vai trò</strong>, kích hoạt chế độ làm mù (Blinded Mode) nếu cần và lưu trữ trực tiếp trên Firebase.
             </p>
           </div>
         </div>
 
-        <div class="space-y-2.5 text-xs text-slate-300 border-t border-white/10 pt-4">
+        <div class="space-y-2.5 text-xs text-sky-900 border-t border-sky-300/60 pt-4">
           <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+            <span class="w-2 h-2 rounded-full bg-sky-500 shrink-0"></span>
             <span>Lưu trữ & đồng bộ trực tuyến qua Firebase Firestore</span>
           </div>
           <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+            <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
             <span>Bảo mật làm mù nghiêm ngặt cho T1, T2, BT1, BT2</span>
           </div>
           <div class="flex items-center gap-2">
-            <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+            <span class="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
             <span>Sẵn sàng triển khai trên GitHub Pages</span>
           </div>
         </div>
@@ -97,36 +97,36 @@
       <!-- Cột biểu mẫu đăng nhập bên phải -->
       <div class="lg:col-span-3 p-6 sm:p-8 flex flex-col justify-center space-y-6">
         <div>
-          <h2 class="text-xl font-bold text-navy-900">Đăng nhập Chuyên gia</h2>
+          <h2 class="text-xl font-bold text-sky-900">Đăng nhập Chuyên gia</h2>
           <p class="text-xs text-slate-500 mt-1">Hệ thống yêu cầu xác thực bằng <strong>Email và Mật khẩu</strong> đã được cấp (không hỗ trợ truy cập ẩn danh).</p>
         </div>
 
         <!-- Cảnh báo nếu chưa dán Firebase Config khi chạy trên GitHub -->
         <div id="firebase-config-notice" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-          <strong>Chưa cấu hình Firebase:</strong> Vui lòng điền <code>MANUAL_FIREBASE_CONFIG</code> trong tệp <code>index.html</code> để đăng nhập.
+          <strong>Chưa cấu hình Firebase:</strong> Vui lòng điền <code>MANUAL_FIREBASE_CONFIG</code> trong tệp <code>app.js</code> để đăng nhập.
         </div>
 
         <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-4">
           <div>
             <label for="login-email" class="block text-xs font-semibold text-slate-700 mb-1.5">Email đăng nhập</label>
-            <input id="login-email" type="email" required autocomplete="username" placeholder="VD: chuyengia@benhvien.vn" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 focus:border-medical-600 outline-none transition" />
+            <input id="login-email" type="email" required autocomplete="username" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none transition bg-sky-50/30" />
           </div>
           <div>
             <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1.5">Mật khẩu</label>
-            <input id="login-password" type="password" required minlength="6" autocomplete="current-password" placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 focus:border-medical-600 outline-none transition" />
+            <input id="login-password" type="password" required minlength="6" autocomplete="current-password" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none transition bg-sky-50/30" />
           </div>
 
           <div id="login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium"></div>
 
-          <button id="login-submit-btn" type="submit" class="w-full py-3 px-4 rounded-xl bg-navy-900 hover:bg-navy-800 disabled:opacity-60 text-white text-sm font-bold shadow-sm transition flex items-center justify-center gap-2">
+          <button id="login-submit-btn" type="submit" class="w-full py-3 px-4 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:opacity-60 text-white text-sm font-bold shadow-sm transition flex items-center justify-center gap-2">
             <span>Đăng nhập bằng Email & Mật khẩu</span>
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
           </button>
         </form>
 
         <!-- Hướng dẫn cấp tài khoản -->
-        <div class="pt-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
-          <p class="font-semibold text-slate-700">Lưu ý bảo mật:</p>
+        <div class="pt-4 border-t border-sky-100 text-xs text-slate-500 space-y-1">
+          <p class="font-semibold text-sky-900">Lưu ý bảo mật:</p>
           <p>• Tài khoản đầu tiên tạo trên Firebase Console khi đăng nhập sẽ tự động trở thành <strong>Điều phối viên (Coordinator)</strong>.</p>
           <p>• Các chuyên gia khác sử dụng Email & Mật khẩu do Điều phối viên cấp; hệ thống sẽ tự nhận dạng vai trò sau khi đăng nhập.</p>
         </div>
@@ -136,23 +136,23 @@
 
   <!-- ==================== KHÔNG GIAN LÀM VIỆC CHÍNH ==================== -->
   <div id="workspace-wrapper" class="hidden flex-1 flex flex-col">
-    <!-- Header -->
-    <header class="no-print bg-navy-900 text-white shadow-md sticky top-0 z-30">
+    <!-- Header tông xanh dương nhạt -->
+    <header class="no-print bg-gradient-to-r from-sky-100 via-blue-50 to-sky-100 text-sky-950 shadow-sm border-b border-sky-200 sticky top-0 z-30">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <!-- Thương hiệu -->
           <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-medical-600 flex items-center justify-center shrink-0 shadow-inner">
+            <div class="w-10 h-10 rounded-xl bg-sky-500 flex items-center justify-center shrink-0 shadow-sm">
               <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
               </svg>
             </div>
             <div>
-              <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">
+              <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight text-sky-950">
                 Thích nghi Xuyên văn hóa — Beaton et al. (2000)
               </h1>
-              <p class="text-xs text-slate-300">
-                Back-PAQ-10 (Darlow et al., 2013) • Đồng bộ thời gian thực trên Firebase
+              <p class="text-xs text-sky-700">
+                Back-PAQ-10 (Darlow et al., 2013) • Lưu trữ trực tiếp trên Firebase
               </p>
             </div>
           </div>
@@ -160,23 +160,23 @@
           <!-- Thông tin tài khoản & trạng thái -->
           <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
             <!-- Trạng thái đồng bộ Cloud -->
-            <div id="sync-indicator" class="flex items-center gap-1.5 text-xs text-emerald-300 bg-navy-950/60 px-2.5 py-1.5 rounded-lg border border-navy-800">
-              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-              <span>Đã đồng bộ Cloud</span>
+            <div id="sync-indicator" class="flex items-center gap-1.5 text-xs text-sky-800 bg-white/90 px-2.5 py-1.5 rounded-lg border border-sky-200 shadow-sm">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span>Đã lưu Firebase</span>
             </div>
 
             <!-- Huy hiệu làm mù -->
-            <div id="blinded-badge" class="hidden items-center gap-1.5 text-xs font-semibold text-amber-200 bg-amber-900/60 border border-amber-500/50 px-2.5 py-1.5 rounded-lg">
-              <svg class="w-4 h-4 text-amber-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div id="blinded-badge" class="hidden items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-1.5 rounded-lg">
+              <svg class="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
               </svg>
               <span>Làm mù (Blinded)</span>
             </div>
 
             <!-- Chuyển góc nhìn (Chỉ dành cho Điều phối viên) -->
-            <div id="coordinator-preview-box" class="hidden items-center gap-1.5 bg-navy-800 rounded-xl px-2.5 py-1.5 border border-slate-600/50">
-              <label for="preview-role-select" class="text-[11px] font-medium text-slate-300 whitespace-nowrap">Góc nhìn:</label>
-              <select id="preview-role-select" onchange="handlePreviewRoleChange(this.value)" class="bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer">
+            <div id="coordinator-preview-box" class="hidden items-center gap-1.5 bg-white/90 rounded-xl px-2.5 py-1.5 border border-sky-200 shadow-sm">
+              <label for="preview-role-select" class="text-[11px] font-medium text-sky-700 whitespace-nowrap">Góc nhìn:</label>
+              <select id="preview-role-select" onchange="handlePreviewRoleChange(this.value)" class="bg-transparent text-xs font-semibold text-sky-950 focus:outline-none cursor-pointer">
                 <option value="coordinator" class="text-slate-900">Điều phối viên (Đầy đủ)</option>
                 <option value="t1" class="text-slate-900">Xem thử: Dịch giả T1</option>
                 <option value="t2" class="text-slate-900">Xem thử: Dịch giả T2</option>
@@ -188,12 +188,12 @@
             </div>
 
             <!-- Tài khoản đang đăng nhập -->
-            <div class="flex items-center gap-2 bg-navy-800/90 rounded-xl px-3 py-1.5 border border-slate-600/40">
+            <div class="flex items-center gap-2 bg-white/90 rounded-xl px-3 py-1.5 border border-sky-200 shadow-sm">
               <div class="text-right">
-                <div id="user-display-name" class="text-xs font-bold text-white leading-tight">—</div>
-                <div id="user-display-role" class="text-[10px] text-teal-300 font-medium leading-tight">—</div>
+                <div id="user-display-name" class="text-xs font-bold text-sky-950 leading-tight">—</div>
+                <div id="user-display-role" class="text-[10px] text-sky-600 font-medium leading-tight">—</div>
               </div>
-              <button onclick="handleLogout()" class="ml-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-rose-500/20 hover:bg-rose-500/40 text-rose-200 border border-rose-400/30 transition" title="Đăng xuất để đổi tài khoản">
+              <button onclick="handleLogout()" class="ml-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition" title="Đăng xuất để đổi tài khoản">
                 Đăng xuất
               </button>
             </div>
@@ -202,7 +202,7 @@
       </div>
 
       <!-- Thanh điều hướng Tab & Công cụ -->
-      <div class="bg-white border-b border-slate-200 text-slate-700">
+      <div class="bg-white border-t border-sky-100 text-slate-700">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row md:items-center md:justify-between gap-2 py-2">
           <nav id="main-tabs" class="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0"></nav>
           <div id="header-actions" class="flex flex-wrap items-center gap-1.5 shrink-0"></div>
@@ -211,10 +211,10 @@
     </header>
 
     <!-- Nội dung chính -->
-    <main id="app-content" class="no-print flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6"></main>
+    <main id="app-content" class="no-print flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6"></main>
 
     <!-- Chân trang -->
-    <footer class="no-print bg-white border-t border-slate-200 py-4 mt-8">
+    <footer class="no-print bg-white border-t border-sky-100 py-4 mt-8">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
         <p>Phương pháp luận: Beaton DE, Bombardier C, Guillemin F, Ferraz MB (2000). <em>Spine</em>. • Thang đo: Back-PAQ-10 (Darlow et al., 2013).</p>
         <p class="font-mono text-[11px] text-slate-400">Phiên Cloud ID: <span id="footer-uid">—</span></p>
@@ -228,11 +228,11 @@
   <!-- ==================== CÁC HỘP THOẠI (MODALS) ==================== -->
 
   <!-- Modal Sao lưu JSON & Xuất CSV -->
-  <div id="export-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-xl w-full overflow-hidden border border-slate-200">
-      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between">
+  <div id="export-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-xl w-full overflow-hidden border border-sky-200">
+      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between">
         <h3 class="font-bold text-base">Sao lưu JSON & Xuất báo cáo Excel (CSV)</h3>
-        <button onclick="closeModal('export-modal')" class="text-slate-300 hover:text-white p-1 rounded-lg">✕</button>
+        <button onclick="closeModal('export-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
       <div class="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
@@ -266,62 +266,60 @@
   </div>
 
   <!-- Modal Chỉnh sửa Bản gốc -->
-  <div id="source-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-3xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[88vh]">
-      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+  <div id="source-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-3xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[88vh]">
+      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
         <div>
           <h3 class="font-bold text-base">Quản lý Nội dung Gốc (Source Questionnaire - EN)</h3>
-          <p class="text-xs text-slate-300">Điều phối viên có thể chỉnh sửa và đồng bộ lên Firebase.</p>
+          <p class="text-xs text-sky-700">Điều phối viên có thể chỉnh sửa và đồng bộ lên Firebase.</p>
         </div>
-        <button onclick="closeModal('source-modal')" class="text-slate-300 hover:text-white p-1 rounded-lg">✕</button>
+        <button onclick="closeModal('source-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
       <div id="source-modal-body" class="p-5 space-y-3 overflow-y-auto flex-1"></div>
-      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
+      <div class="px-5 py-3 bg-sky-50/60 border-t border-sky-100 flex justify-end gap-2 shrink-0">
         <button onclick="closeModal('source-modal')" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">Hủy</button>
-        <button onclick="saveSourceItems()" class="px-4 py-2 text-xs font-semibold rounded-lg bg-medical-600 hover:bg-medical-700 text-white">Lưu & Đồng bộ Cloud</button>
+        <button onclick="saveSourceItems()" class="px-4 py-2 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">Lưu & Đồng bộ Cloud</button>
       </div>
     </div>
   </div>
 
   <!-- Modal Xem trước Pre-final -->
-  <div id="preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-4xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[90vh]">
-      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+  <div id="preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-4xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
+      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
         <div>
           <h3 class="font-bold text-base">Xem trước Bộ câu hỏi Tiền chính thức (Pre-final Back-PAQ-10 Tiếng Việt)</h3>
-          <p class="text-xs text-slate-300">Bố cục chuẩn bị cho Giai đoạn V: Thử nghiệm tiền chính thức (Pre-testing trên 30–40 đối tượng).</p>
+          <p class="text-xs text-sky-700">Bố cục chuẩn bị cho Giai đoạn V: Thử nghiệm tiền chính thức (Pre-testing trên 30–40 đối tượng).</p>
         </div>
         <div class="flex items-center gap-2">
-          <button onclick="printPreFinalOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-medical-600 hover:bg-medical-700 text-white">In bản thử nghiệm</button>
-          <button onclick="closeModal('preview-modal')" class="text-slate-300 hover:text-white p-1 rounded-lg">✕</button>
+          <button onclick="printPreFinalOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">In bản thử nghiệm</button>
+          <button onclick="closeModal('preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
         </div>
       </div>
-      <div id="preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-slate-50"></div>
+      <div id="preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
     </div>
   </div>
 
-  <!-- Modal Cấp / Sửa tài khoản chuyên gia -->
-  <div id="account-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden border border-slate-200">
-      <div class="bg-navy-900 text-white px-5 py-4 flex items-center justify-between">
+  <!-- Modal Cấp / Sửa tài khoản chuyên gia (xếp dọc toàn bộ ô nhập, không gợi ý) -->
+  <div id="account-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden border border-sky-200 max-h-[90vh] flex flex-col">
+      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
         <h3 id="account-modal-title" class="font-bold text-base">Cấp tài khoản chuyên gia mới</h3>
-        <button onclick="closeModal('account-modal')" class="text-slate-300 hover:text-white p-1 rounded-lg">✕</button>
+        <button onclick="closeModal('account-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
-      <form id="account-form" onsubmit="saveAccountForm(event)" class="p-5 space-y-3.5">
+      <form id="account-form" onsubmit="saveAccountForm(event)" class="p-5 space-y-3 overflow-y-auto">
         <input type="hidden" id="acc-id" />
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Email đăng nhập *</label>
-            <input id="acc-email" type="email" required placeholder="VD: t1.khoa@beaton.vn" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none disabled:bg-slate-100" />
-          </div>
-          <div id="acc-password-group">
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu cấp mới (≥ 6 ký tự) *</label>
-            <input id="acc-password" type="text" minlength="6" placeholder="VD: Beaton@2026" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none font-mono" />
-          </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Email đăng nhập *</label>
+          <input id="acc-email" type="email" required class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none disabled:bg-slate-100" />
+        </div>
+        <div id="acc-password-group">
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu cấp mới (tối thiểu 6 ký tự) *</label>
+          <input id="acc-password" type="text" minlength="6" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none font-mono" />
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Vai trò tự động nhận dạng *</label>
-          <select id="acc-role" required class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none bg-white">
+          <select id="acc-role" required class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">
             <option value="coordinator">Điều phối viên (Coordinator - Toàn quyền)</option>
             <option value="t1">Dịch giả xuôi T1 (Y tế - Informed - Blinded)</option>
             <option value="t2">Dịch giả xuôi T2 (Phi y tế - Uninformed - Blinded)</option>
@@ -331,42 +329,40 @@
             <option value="expert">Hội đồng chuyên gia (Expert Committee)</option>
           </select>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Họ và tên chuyên gia *</label>
-            <input id="acc-name" type="text" required placeholder="VD: TS.BS. Nguyễn Văn A" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none" />
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Học hàm / Học vị</label>
-            <input id="acc-degree" type="text" placeholder="VD: TS.BS / ThS.VLTL" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none" />
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Chuyên ngành</label>
-            <input id="acc-specialty" type="text" placeholder="VD: Phục hồi chức năng" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none" />
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Đơn vị công tác</label>
-            <input id="acc-org" type="text" placeholder="VD: ĐH Y Dược TP.HCM" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-medical-600 outline-none" />
-          </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Họ và tên chuyên gia *</label>
+          <input id="acc-name" type="text" required class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
         </div>
-        <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Học hàm / Học vị</label>
+          <input id="acc-degree" type="text" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Chuyên ngành</label>
+          <input id="acc-specialty" type="text" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Đơn vị công tác</label>
+          <input id="acc-org" type="text" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
+        </div>
+        <div class="pt-3 border-t border-sky-100 flex justify-end gap-2">
           <button type="button" onclick="closeModal('account-modal')" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">Hủy</button>
-          <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-medical-600 hover:bg-medical-700 text-white">Lưu tài khoản lên Firebase</button>
+          <button type="submit" class="px-4 py-2 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">Lưu tài khoản lên Firebase</button>
         </div>
       </form>
     </div>
   </div>
 
   <!-- Modal Xác nhận tùy chỉnh -->
-  <div id="confirm-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-slate-200">
+  <div id="confirm-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-sky-200">
       <div class="p-5 space-y-3">
-        <h3 id="confirm-title" class="font-bold text-base text-navy-900">Xác nhận thao tác</h3>
+        <h3 id="confirm-title" class="font-bold text-base text-sky-900">Xác nhận thao tác</h3>
         <p id="confirm-message" class="text-sm text-slate-600"></p>
       </div>
-      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+      <div class="px-5 py-3 bg-sky-50/60 border-t border-sky-100 flex justify-end gap-2">
         <button onclick="closeModal('confirm-modal')" class="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700">Hủy bỏ</button>
-        <button id="confirm-ok-btn" class="px-4 py-2 text-xs font-semibold rounded-lg bg-navy-900 hover:bg-navy-800 text-white">Đồng ý</button>
+        <button id="confirm-ok-btn" class="px-4 py-2 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">Đồng ý</button>
       </div>
     </div>
   </div>
