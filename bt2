@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dịch ngược (BT2) | Chuyển ngữ - Back Pain Attitudes Questionnaire</title>
+  <title>Hội đồng chuyên gia | Chuyển ngữ - Back Pain Attitudes Questionnaire</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,7 +13,7 @@
   </script>
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body data-page="bt2" class="min-h-screen flex flex-col bg-sky-50 text-sky-950 antialiased">
+<body data-page="expert" class="min-h-screen flex flex-col bg-sky-50 text-sky-950 antialiased">
 
   <!-- Màn hình tải -->
   <div id="loading-screen" class="no-print fixed inset-0 z-50 flex flex-col items-center justify-center bg-sky-50 text-sky-950 p-6">
@@ -22,7 +22,7 @@
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
       </svg>
     </div>
-    <h2 class="text-lg font-bold tracking-tight">Đang tải trang Dịch ngược (BT2)...</h2>
+    <h2 class="text-lg font-bold tracking-tight">Đang tải trang Hội đồng chuyên gia...</h2>
   </div>
 
   <!-- Không gian làm việc -->
@@ -55,6 +55,23 @@
     </header>
 
     <main id="app-content" class="no-print flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5"></main>
+  </div>
+
+  <!-- Khu vực in bản thử nghiệm -->
+  <div id="print-area" class="hidden p-6"></div>
+
+  <!-- Modal Xem trước Pre-final -->
+  <div id="preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-4xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
+      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
+        <h3 class="font-bold text-base">Xem trước Bộ câu hỏi Tiền chính thức (Pre-final)</h3>
+        <div class="flex items-center gap-2">
+          <button onclick="printPreFinalOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">In bản thử nghiệm</button>
+          <button onclick="closeModal('preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
+        </div>
+      </div>
+      <div id="preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
+    </div>
   </div>
 
   <!-- Modal Xác nhận dùng chung -->
