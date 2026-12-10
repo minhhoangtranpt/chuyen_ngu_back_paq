@@ -61,13 +61,11 @@ function renderT2Page() {
         </div>
       </div>
 
-      ${renderFilterBar(ROLE_KEY)}
+      ${renderFilterBar(ROLE_KEY, { showSearch: false })}
 
       ${!item ? `
         <div class="bg-white rounded-2xl p-6 text-center text-base text-slate-500 border border-sky-100">Không có mục nào khớp với bộ lọc hiện tại.</div>
       ` : `
-        ${renderItemStepperBar(filteredIds, safeIndex, ROLE_KEY)}
-
         <div class="bg-white rounded-2xl p-5 border border-sky-100 shadow-sm space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="px-2.5 py-0.5 text-sm font-bold rounded-md bg-sky-100 text-sky-900">Mục ${itemNo}</span>
@@ -95,6 +93,8 @@ function renderT2Page() {
 
           ${renderSaveActionBar(item.id)}
         </div>
+
+        ${renderItemStepperBar(filteredIds, safeIndex, ROLE_KEY)}
       `}
     </div>
   `;
