@@ -20,7 +20,7 @@ import {
   getDocs
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-export { signInWithEmailAndPassword, setDoc, deleteDoc };
+export { signInWithEmailAndPassword, signOut, setDoc, deleteDoc };
 
 // ============================================================================
 // 1. CẤU HÌNH FIREBASE (DỰ ÁN: chuyen-ngu-back-paq)
@@ -132,7 +132,9 @@ let currentPageKey = 'login';
 let currentRenderCallback = () => {};
 let currentSubmittedModalRole = 't1';
 let currentSubmittedModalAllowSwitch = false;
+let autoLoginPending = false;
 
+export function setAutoLoginPending(val) { autoLoginPending = Boolean(val); }
 export function getAuthInstance() { return auth; }
 export function getDb() { return db; }
 export function getFbUser() { return fbUser; }
@@ -309,7 +311,7 @@ export function initPageAuth(pageKey, renderCallback) {
 
     let resolvedFirstAuth = false;
     const fallbackTimer = setTimeout(() => {
-      if (!resolvedFirstAuth) {
+      if (!resolvedFirstAuth && !autoLoginPending) {
         if (currentPageKey === 'login') showLoginScreen();
         else showLoadErrorOnSubpage('Kết nối Firebase bị quá thời gian. Vui lòng kiểm tra mạng và thử lại.');
       }
@@ -318,6 +320,11 @@ export function initPageAuth(pageKey, renderCallback) {
     onAuthStateChanged(auth, async (user) => {
       resolvedFirstAuth = true;
       clearTimeout(fallbackTimer);
+
+      // Nếu trang đăng nhập đang xử lý link tự động đăng nhập, tạm dừng điều hướng tự động
+      if (currentPageKey === 'login' && autoLoginPending) {
+        return;
+      }
 
       // Chặn đăng nhập ẩn danh
       if (user && user.isAnonymous) {
@@ -1385,4 +1392,10 @@ export function bootPage(pageKey, renderCallback) {
   } else {
     start();
   }
+}
+
+export async function completeAutoLoginRouting(user) {
+  fbUser = user;
+  autoLoginPending = false;
+  await resolveUserProfileAndRoute(user);
 }
