@@ -211,6 +211,46 @@
     </div>
   </div>
 
+  <!-- Modal Tạo link tự động đăng nhập -->
+  <div id="auto-login-link-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden border border-sky-200">
+      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between">
+        <h3 class="font-bold text-base">Tạo liên kết tự động đăng nhập</h3>
+        <button type="button" onclick="closeModal('auto-login-link-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
+      </div>
+      <form id="auto-login-link-form" onsubmit="generateAutoLoginLink(event)" class="p-5 space-y-3.5">
+        <input type="hidden" id="autolink-acc-id" />
+        <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-100 text-sm space-y-1">
+          <div><span class="text-slate-500">Chuyên gia:</span> <strong id="autolink-acc-name" class="text-sky-950">—</strong></div>
+          <div><span class="text-slate-500">Email:</span> <span id="autolink-acc-email" class="font-mono text-xs text-sky-900">—</span></div>
+        </div>
+
+        <div>
+          <label for="autolink-password" class="block text-xs font-semibold text-slate-700 mb-1">Mật khẩu của tài khoản này *</label>
+          <input id="autolink-password" type="password" required minlength="6" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none" />
+          <p class="text-[11px] text-slate-500 mt-1">Mật khẩu chỉ dùng để tạo đường dẫn ngay trên máy của bạn và không lưu lên cơ sở dữ liệu.</p>
+        </div>
+
+        <button type="submit" class="w-full py-2 px-4 text-sm font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white transition">
+          Tạo đường dẫn tự động đăng nhập
+        </button>
+
+        <div id="autolink-result-box" class="hidden pt-3 border-t border-sky-100 space-y-2.5">
+          <label class="block text-xs font-semibold text-emerald-800">Đường dẫn đã tạo:</label>
+          <textarea id="autolink-output" rows="3" readonly class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-emerald-200 bg-emerald-50/40 text-slate-800 outline-none"></textarea>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="copyGeneratedAutoLink(false)" class="flex-1 py-2 px-3 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition">
+              Sao chép đường dẫn
+            </button>
+            <button type="button" onclick="copyGeneratedAutoLink(true)" class="flex-1 py-2 px-3 text-xs font-semibold rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 transition">
+              Sao chép kèm lời mời
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal Xác nhận dùng chung -->
   <div id="confirm-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
     <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden border border-sky-200">
