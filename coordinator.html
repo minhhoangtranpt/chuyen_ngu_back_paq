@@ -161,6 +161,20 @@
     </div>
   </div>
 
+  <!-- Modal Xem lại các bản dịch đã gửi -->
+  <div id="submitted-preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-5xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
+      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
+        <h3 id="submitted-preview-modal-title" class="font-bold text-base">Xem lại các bản dịch đã gửi cho Điều phối viên</h3>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="printSubmittedOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">In bản đã gửi</button>
+          <button type="button" onclick="closeModal('submitted-preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
+        </div>
+      </div>
+      <div id="submitted-preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
+    </div>
+  </div>
+
   <!-- Modal Cấp / Sửa Tài khoản Chuyên gia -->
   <div id="account-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
     <div class="bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden border border-sky-200">
