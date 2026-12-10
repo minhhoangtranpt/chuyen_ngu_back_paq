@@ -93,7 +93,7 @@ function renderT2Page() {
             <textarea rows="2" data-bind-item="${item.id}:${NOTE_FIELD}" oninput="updateItemField('${item.id}', '${NOTE_FIELD}', this.value)" class="w-full px-3.5 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 focus:border-sky-400 outline-none bg-sky-50/30">${escapeHtml(getItemFieldValue(item.id, NOTE_FIELD))}</textarea>
           </div>
 
-          ${renderSaveActionBar(item.id, savedTime)}
+          ${renderSaveActionBar(item.id)}
         </div>
       `}
     </div>
