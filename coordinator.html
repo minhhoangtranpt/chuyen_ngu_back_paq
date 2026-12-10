@@ -80,35 +80,32 @@
     </div>
   </div>
 
-  <!-- Khu vực in báo cáo PDF -->
-  <div id="print-area" class="hidden p-6"></div>
-
-  <!-- Modal Sao lưu JSON & Xuất CSV -->
+  <!-- Modal Sao lưu và Xuất dữ liệu -->
   <div id="export-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
     <div class="bg-white rounded-2xl shadow-xl max-w-xl w-full overflow-hidden border border-sky-200">
       <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between">
-        <h3 class="font-bold text-base">Sao lưu JSON & Xuất báo cáo Excel (CSV)</h3>
+        <h3 class="font-bold text-base">Sao lưu và Xuất dữ liệu</h3>
         <button onclick="closeModal('export-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
       <div class="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
         <div class="p-4 rounded-xl bg-sky-50/60 border border-sky-100 space-y-2.5">
-          <h4 class="font-semibold text-sm text-sky-950">1. Sao lưu dữ liệu (.JSON)</h4>
+          <h4 class="font-semibold text-sm text-sky-950">1. Sao lưu dữ liệu</h4>
           <div class="flex flex-wrap gap-2">
             <button id="btn-export-all-json" onclick="exportJSON('all')" class="px-3 py-2 text-xs font-semibold rounded-lg bg-sky-800 hover:bg-sky-900 text-white transition">
-              Xuất toàn bộ dự án (.json)
+              Xuất toàn bộ dữ liệu dự án
             </button>
           </div>
         </div>
 
         <div id="import-json-section" class="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
-          <h4 class="font-semibold text-sm text-emerald-900">2. Nhập & Gộp lên Firebase (.JSON)</h4>
+          <h4 class="font-semibold text-sm text-emerald-900">2. Nhập và Gộp dữ liệu lên Firebase</h4>
           <input type="file" id="json-import-input" accept=".json" onchange="handleImportJSON(event)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
         </div>
 
         <div id="export-csv-section" class="p-4 rounded-xl bg-sky-50/60 border border-sky-100 space-y-2.5">
-          <h4 class="font-semibold text-sm text-sky-950">3. Xuất bảng đối chiếu Excel (.CSV)</h4>
+          <h4 class="font-semibold text-sm text-sky-950">3. Xuất bảng đối chiếu Excel</h4>
           <button onclick="exportCSV()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-sky-700 hover:bg-sky-800 text-white transition">
-            Tải xuống tệp CSV (UTF-8 BOM)
+            Tải xuống bảng đối chiếu
           </button>
         </div>
       </div>
@@ -120,7 +117,7 @@
     <div class="bg-white rounded-2xl shadow-xl max-w-3xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[88vh]">
       <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
         <div>
-          <h3 class="font-bold text-base">Quản lý Danh sách Mục gốc (EN)</h3>
+          <h3 class="font-bold text-base">Quản lý Danh sách Mục gốc</h3>
           <p class="text-xs text-sky-700">Chỉnh sửa nội dung các mục gốc.</p>
         </div>
         <button onclick="closeModal('source-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
@@ -133,15 +130,12 @@
     </div>
   </div>
 
-  <!-- Modal Xem trước Pre-final -->
+  <!-- Modal Xem trước bản Tiền chính thức -->
   <div id="preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
     <div class="bg-white rounded-2xl shadow-xl max-w-4xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
       <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
-        <h3 class="font-bold text-base">Xem trước Bộ câu hỏi Tiền chính thức (Pre-final)</h3>
-        <div class="flex items-center gap-2">
-          <button onclick="printPreFinalOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">In bản thử nghiệm</button>
-          <button onclick="closeModal('preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
-        </div>
+        <h3 class="font-bold text-base">Xem trước Bộ câu hỏi Tiền chính thức</h3>
+        <button onclick="closeModal('preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
       <div id="preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
     </div>
@@ -151,11 +145,8 @@
   <div id="original-preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
     <div class="bg-white rounded-2xl shadow-xl max-w-4xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
       <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
-        <h3 class="font-bold text-base">Xem toàn bộ Bản gốc Tiếng Anh (Back-PAQ-10)</h3>
-        <div class="flex items-center gap-2">
-          <button onclick="printOriginalOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">In bản gốc</button>
-          <button onclick="closeModal('original-preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
-        </div>
+        <h3 class="font-bold text-base">Xem toàn bộ Bản gốc Tiếng Anh</h3>
+        <button onclick="closeModal('original-preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
       <div id="original-preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
     </div>
@@ -165,11 +156,8 @@
   <div id="submitted-preview-modal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4">
     <div class="bg-white rounded-2xl shadow-xl max-w-5xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
       <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
-        <h3 id="submitted-preview-modal-title" class="font-bold text-base">Xem lại các bản dịch đã gửi cho Điều phối viên</h3>
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="printSubmittedOnly()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-500 hover:bg-sky-600 text-white">In bản đã gửi</button>
-          <button type="button" onclick="closeModal('submitted-preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
-        </div>
+        <h3 id="submitted-preview-modal-title" class="font-bold text-base">Lịch sử các bản dịch đã gửi cho Điều phối viên</h3>
+        <button type="button" onclick="closeModal('submitted-preview-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
       <div id="submitted-preview-modal-body" class="p-6 overflow-y-auto flex-1 bg-sky-50/40"></div>
     </div>
@@ -191,11 +179,11 @@
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Vai trò *</label>
           <select id="acc-role" required class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white">
-            <option value="coordinator">Điều phối viên (Coordinator)</option>
-            <option value="t1">Dịch giả xuôi T1 (Informed)</option>
-            <option value="t2">Dịch giả xuôi T2 (Uninformed)</option>
-            <option value="bt1">Dịch giả ngược BT1 (Blinded)</option>
-            <option value="bt2">Dịch giả ngược BT2 (Blinded)</option>
+            <option value="coordinator">Điều phối viên</option>
+            <option value="t1">Dịch giả xuôi T1</option>
+            <option value="t2">Dịch giả xuôi T2</option>
+            <option value="bt1">Dịch giả ngược BT1</option>
+            <option value="bt2">Dịch giả ngược BT2</option>
             <option value="expert">Thành viên Hội đồng chuyên gia</option>
           </select>
         </div>
