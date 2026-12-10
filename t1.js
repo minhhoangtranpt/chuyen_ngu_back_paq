@@ -50,13 +50,13 @@ function renderT1Page() {
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <button type="button" onclick="openOriginalPreviewModal()" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 shadow-sm transition">
-            Xem bản gốc (EN)
+            Xem bản gốc
           </button>
           <button type="button" onclick="openSubmittedModal('${ROLE_KEY}', false)" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 shadow-sm transition">
             Xem bản đã gửi
           </button>
           <button type="button" onclick="confirmSubmitTranslation('${ROLE_KEY}')" title="${isAllDone ? 'Gửi toàn bộ bản dịch cho Điều phối viên' : 'Cần hoàn thành tất cả các mục trước khi gửi'}" class="px-4 py-2 text-sm font-bold rounded-xl shadow-sm transition ${isAllDone ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-slate-200 hover:bg-slate-300 text-slate-600'}">
-            ${submitted ? 'Gửi lại bản dịch' : 'Gửi bản dịch'}
+            ${submitted ? 'Gửi bản dịch mới' : 'Gửi bản dịch'}
           </button>
         </div>
       </div>
