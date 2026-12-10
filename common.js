@@ -163,6 +163,28 @@ export function getSubmissionHistoryDoc(versionId) {
   return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_submission_history', versionId);
 }
 
+export function createEmptyItemsMap() {
+  const map = {};
+  DEFAULT_SOURCE_ITEMS.forEach((item, idx) => {
+    map[item.id] = {
+      id: item.id,
+      order: idx,
+      group: item.group,
+      groupLabel: item.groupLabel,
+      source: item.source,
+      t1: '', t1Note: '',
+      t2: '', t2Note: '',
+      t12: '', t12Note: '',
+      bt1: '', bt1Note: '',
+      bt2: '', bt2Note: '',
+      expertScores: {},
+      preFinal: '',
+      expertNote: ''
+    };
+  });
+  return map;
+}
+
 export function createEmptySubmissions() {
   return {
     t1: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} },
@@ -251,6 +273,22 @@ export function stopRealtimeListeners() {
   activeUnsubscribers = [];
 }
 
+function showLoadErrorOnSubpage(message) {
+  const loader = document.getElementById('loading-screen');
+  if (!loader) return;
+  loader.classList.remove('hidden');
+  loader.innerHTML = `
+    <div class="max-w-md w-full bg-white rounded-2xl border border-rose-200 shadow-lg p-6 text-center space-y-3">
+      <h2 class="text-base font-bold text-rose-700">Không thể tải trang</h2>
+      <p class="text-sm text-slate-600">${escapeHtml(message)}</p>
+      <div class="flex items-center justify-center gap-2 pt-2">
+        <button type="button" onclick="window.location.reload()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white transition">Tải lại</button>
+        <button type="button" onclick="handleLogout()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition">Quay lại đăng nhập</button>
+      </div>
+    </div>
+  `;
+}
+
 export function initPageAuth(pageKey, renderCallback) {
   currentPageKey = pageKey || 'login';
   currentRenderCallback = typeof renderCallback === 'function' ? renderCallback : () => {};
@@ -273,9 +311,9 @@ export function initPageAuth(pageKey, renderCallback) {
     const fallbackTimer = setTimeout(() => {
       if (!resolvedFirstAuth) {
         if (currentPageKey === 'login') showLoginScreen();
-        else window.location.href = './index.html';
+        else showLoadErrorOnSubpage('Kết nối Firebase bị quá thời gian. Vui lòng kiểm tra mạng và thử lại.');
       }
-    }, 4000);
+    }, 5000);
 
     onAuthStateChanged(auth, async (user) => {
       resolvedFirstAuth = true;
@@ -310,18 +348,19 @@ export function initPageAuth(pageKey, renderCallback) {
           showLoginScreen();
           const errBox = document.getElementById('login-error');
           if (errBox) {
-            errBox.textContent = 'Không thể đọc dữ liệu phân quyền từ Firestore. Vui lòng kiểm tra Firestore Rules.';
+            errBox.textContent = 'Không thể đọc dữ liệu phân quyền từ Firestore. Vui lòng kiểm tra kết nối hoặc Firestore Rules.';
             errBox.classList.remove('hidden');
           }
         } else {
-          window.location.href = './index.html';
+          showLoadErrorOnSubpage('Không thể đọc dữ liệu phân quyền từ Firestore. Vui lòng kiểm tra Firestore Rules hoặc thử lại.');
         }
       }
     });
   } catch (err) {
     console.error('Lỗi khởi tạo Firebase:', err);
     isCloudConnected = false;
-    showLoginScreen();
+    if (currentPageKey === 'login') showLoginScreen();
+    else showLoadErrorOnSubpage('Lỗi khởi tạo Firebase.');
   }
 }
 
@@ -340,6 +379,7 @@ async function resolveUserProfileAndRoute(user) {
     a => a.id === user.uid || (a.email && a.email.trim().toLowerCase() === emailLower)
   );
 
+  // Tài khoản đầu tiên đăng nhập khi hệ thống chưa có tài khoản nào sẽ là Điều phối viên
   if (!matched && allAccounts.length === 0) {
     matched = {
       id: user.uid,
@@ -511,32 +551,14 @@ function startRealtimeListeners() {
 
   activeUnsubscribers = [unsubAccounts, unsubItems, unsubExperts, unsubSubmissions, unsubSubmissionHistory];
 }
-export function getRoleSubmissionHistory(roleKey) {
-  const list = Array.isArray(state.submissionHistory[roleKey]) ? [...state.submissionHistory[roleKey]] : [];
-  const latest = state.submissions[roleKey];
-  if (latest && latest.submitted && latest.submittedAt) {
-    const exists = list.some(item => item.submittedAt === latest.submittedAt);
-    if (!exists) {
-      list.push({ id: `legacy_${roleKey}`, roleKey, ...latest });
-    }
-  }
-  list.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
-  return list;
-}
 
-export function getSubmittedItemData(roleKey, itemId) {
-  const history = getRoleSubmissionHistory(roleKey);
-  if (history.length > 0 && history[0].snapshot) {
-    return history[0].snapshot[itemId] || { text: '', note: '' };
+function smartRefreshUI() {
+  const activeEl = document.activeElement;
+  const isTyping = activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT');
+  if (!isTyping) {
+    triggerRender();
+    return;
   }
-  const sub = state.submissions[roleKey];
-  if (!sub || !sub.submitted || !sub.snapshot) return null;
-  return sub.snapshot[itemId] || { text: '', note: '' };
-}
-
-export function isRoleSubmitted(roleKey) {
-  return getRoleSubmissionHistory(roleKey).length > 0;
-}
   document.querySelectorAll('[data-bind-item]').forEach(el => {
     if (el === activeEl) return;
     const [itemId, field] = el.getAttribute('data-bind-item').split(':');
@@ -579,14 +601,31 @@ export function stripLeadingNumber(text) {
   return String(text || '').replace(/^\s*\d+\.\s*/, '');
 }
 
+export function getRoleSubmissionHistory(roleKey) {
+  const list = Array.isArray(state.submissionHistory[roleKey]) ? [...state.submissionHistory[roleKey]] : [];
+  const latest = state.submissions[roleKey];
+  if (latest && latest.submitted && latest.submittedAt) {
+    const exists = list.some(item => item.submittedAt === latest.submittedAt);
+    if (!exists) {
+      list.push({ id: `legacy_${roleKey}`, roleKey, ...latest });
+    }
+  }
+  list.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+  return list;
+}
+
 export function getSubmittedItemData(roleKey, itemId) {
+  const history = getRoleSubmissionHistory(roleKey);
+  if (history.length > 0 && history[0].snapshot) {
+    return history[0].snapshot[itemId] || { text: '', note: '' };
+  }
   const sub = state.submissions[roleKey];
   if (!sub || !sub.submitted || !sub.snapshot) return null;
   return sub.snapshot[itemId] || { text: '', note: '' };
 }
 
 export function isRoleSubmitted(roleKey) {
-  return Boolean(state.submissions[roleKey] && state.submissions[roleKey].submitted);
+  return getRoleSubmissionHistory(roleKey).length > 0;
 }
 
 export function formatSavedTime(isoString) {
@@ -759,6 +798,20 @@ export function confirmSubmitTranslation(roleKey) {
               [`${roleKey}UpdatedAt`]: nowIso
             };
             await setDoc(getItemDoc(id), patch, { merge: true });
+            Object.assign(state.items[id], patch);
+            delete state.itemDrafts[id][roleKey];
+            delete state.itemDrafts[id][noteKey];
+            if (Object.keys(state.itemDrafts[id]).length === 0) {
+              delete state.itemDrafts[id];
+            }
+          }
+
+          snapshot[id] = {
+            text: textVal || '',
+            note: noteVal || ''
+          };
+        }
+
         const versionId = `${roleKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const submissionRecord = {
           id: versionId,
