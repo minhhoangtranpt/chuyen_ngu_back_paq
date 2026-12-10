@@ -52,12 +52,12 @@ export const ROLE_PAGES = {
 };
 
 export const ROLE_LABELS = {
-  coordinator: 'Điều phối viên (Coordinator)',
-  t1: 'Dịch giả xuôi T1 (Informed)',
-  t2: 'Dịch giả xuôi T2 (Uninformed)',
-  t12: 'Tổng hợp T-12 (Synthesis)',
-  bt1: 'Dịch giả ngược BT1 (Blinded)',
-  bt2: 'Dịch giả ngược BT2 (Blinded)',
+  coordinator: 'Điều phối viên',
+  t1: 'Dịch giả xuôi T1',
+  t2: 'Dịch giả xuôi T2',
+  t12: 'Tổng hợp T-12',
+  bt1: 'Dịch giả ngược BT1',
+  bt2: 'Dịch giả ngược BT2',
   expert: 'Thành viên Hội đồng chuyên gia'
 };
 
@@ -156,27 +156,11 @@ export function getExpertsDoc() {
 export function getSubmissionsDoc() {
   return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_meta', 'submissions');
 }
-
-export function createEmptyItemsMap() {
-  const map = {};
-  DEFAULT_SOURCE_ITEMS.forEach((item, idx) => {
-    map[item.id] = {
-      id: item.id,
-      order: idx,
-      group: item.group,
-      groupLabel: item.groupLabel,
-      source: item.source,
-      t1: '', t1Note: '',
-      t2: '', t2Note: '',
-      t12: '', t12Note: '',
-      bt1: '', bt1Note: '',
-      bt2: '', bt2Note: '',
-      expertScores: {},
-      preFinal: '',
-      expertNote: ''
-    };
-  });
-  return map;
+export function getSubmissionHistoryCol() {
+  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_submission_history');
+}
+export function getSubmissionHistoryDoc(versionId) {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_submission_history', versionId);
 }
 
 export function createEmptySubmissions() {
@@ -205,6 +189,7 @@ export const state = {
     bt2: { name: '', degree: '', specialty: '', org: '', date: '' }
   },
   submissions: createEmptySubmissions(),
+  submissionHistory: { t1: [], t2: [], bt1: [], bt2: [] },
   items: createEmptyItemsMap(),
   itemDrafts: {},
   expertDrafts: {}
@@ -345,7 +330,7 @@ async function resolveUserProfileAndRoute(user) {
   const snap = await Promise.race([
     getDocs(getAccountsCol()),
     new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Hết thời gian kết nối Firestore (timeout).')), 8000)
+      setTimeout(() => reject(new Error('Hết thời gian kết nối Firestore.')), 8000)
     )
   ]);
   const allAccounts = [];
@@ -504,16 +489,54 @@ function startRealtimeListeners() {
     (err) => console.error('Submissions snapshot error:', err)
   );
 
-  activeUnsubscribers = [unsubAccounts, unsubItems, unsubExperts, unsubSubmissions];
+  // Lắng nghe toàn bộ lịch sử các bản dịch đã gửi (lưu vĩnh viễn, sắp xếp từ mới tới cũ)
+  const unsubSubmissionHistory = onSnapshot(
+    getSubmissionHistoryCol(),
+    (snap) => {
+      const grouped = { t1: [], t2: [], bt1: [], bt2: [] };
+      snap.forEach(d => {
+        const rec = { id: d.id, ...d.data() };
+        if (rec.roleKey && grouped[rec.roleKey]) {
+          grouped[rec.roleKey].push(rec);
+        }
+      });
+      ['t1', 't2', 'bt1', 'bt2'].forEach(k => {
+        grouped[k].sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+      });
+      state.submissionHistory = grouped;
+      if (state.currentUser) smartRefreshUI();
+    },
+    (err) => console.error('Submission history snapshot error:', err)
+  );
+
+  activeUnsubscribers = [unsubAccounts, unsubItems, unsubExperts, unsubSubmissions, unsubSubmissionHistory];
+}
+export function getRoleSubmissionHistory(roleKey) {
+  const list = Array.isArray(state.submissionHistory[roleKey]) ? [...state.submissionHistory[roleKey]] : [];
+  const latest = state.submissions[roleKey];
+  if (latest && latest.submitted && latest.submittedAt) {
+    const exists = list.some(item => item.submittedAt === latest.submittedAt);
+    if (!exists) {
+      list.push({ id: `legacy_${roleKey}`, roleKey, ...latest });
+    }
+  }
+  list.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+  return list;
 }
 
-function smartRefreshUI() {
-  const activeEl = document.activeElement;
-  const isTyping = activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'INPUT');
-  if (!isTyping) {
-    triggerRender();
-    return;
+export function getSubmittedItemData(roleKey, itemId) {
+  const history = getRoleSubmissionHistory(roleKey);
+  if (history.length > 0 && history[0].snapshot) {
+    return history[0].snapshot[itemId] || { text: '', note: '' };
   }
+  const sub = state.submissions[roleKey];
+  if (!sub || !sub.submitted || !sub.snapshot) return null;
+  return sub.snapshot[itemId] || { text: '', note: '' };
+}
+
+export function isRoleSubmitted(roleKey) {
+  return getRoleSubmissionHistory(roleKey).length > 0;
+}
   document.querySelectorAll('[data-bind-item]').forEach(el => {
     if (el === activeEl) return;
     const [itemId, field] = el.getAttribute('data-bind-item').split(':');
@@ -736,16 +759,10 @@ export function confirmSubmitTranslation(roleKey) {
               [`${roleKey}UpdatedAt`]: nowIso
             };
             await setDoc(getItemDoc(id), patch, { merge: true });
-            Object.assign(state.items[id], patch);
-            delete state.itemDrafts[id][roleKey];
-            delete state.itemDrafts[id][noteKey];
-            if (Object.keys(state.itemDrafts[id]).length === 0) delete state.itemDrafts[id];
-          }
-
-          snapshot[id] = { text: textVal || '', note: noteVal || '' };
-        }
-
+        const versionId = `${roleKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const submissionRecord = {
+          id: versionId,
+          roleKey,
           submitted: true,
           submittedAt: nowIso,
           submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || roleKey.toUpperCase(),
@@ -754,10 +771,17 @@ export function confirmSubmitTranslation(roleKey) {
           snapshot
         };
 
+        // Lưu thêm một bản ghi lịch sử mới (không ghi đè hay xóa các bản đã gửi trước đó)
+        await setDoc(getSubmissionHistoryDoc(versionId), submissionRecord);
         await setDoc(getSubmissionsDoc(), { [roleKey]: submissionRecord }, { merge: true });
         state.submissions[roleKey] = submissionRecord;
+        if (!Array.isArray(state.submissionHistory[roleKey])) state.submissionHistory[roleKey] = [];
+        state.submissionHistory[roleKey] = [
+          submissionRecord,
+          ...state.submissionHistory[roleKey].filter(x => x.id !== versionId)
+        ];
         triggerRender();
-        showToast(`Đã gửi toàn bộ bản dịch ${roleKey.toUpperCase()} cho Điều phối viên thành công!`, 'success');
+        showToast(`Đã gửi bản dịch ${roleKey.toUpperCase()} cho Điều phối viên thành công!`, 'success');
       } catch (err) {
         console.error('Submit translation error:', err);
         showToast('Lỗi khi gửi bản dịch lên Firebase.', 'error');
@@ -767,22 +791,21 @@ export function confirmSubmitTranslation(roleKey) {
 }
 
 // ============================================================================
-// 5. THÀNH PHẦN GIAO DIỆN DÙNG CHUNG (STEPPER 2 TẦNG, BỘ LỌC, MODAL, IN)
+// 5. THÀNH PHẦN GIAO DIỆN DÙNG CHUNG (STEPPER 2 TẦNG, BỘ LỌC, MODAL)
 // ============================================================================
 export function renderSubmissionBadge(roleKey) {
-  const sub = state.submissions[roleKey];
-  if (sub && sub.submitted) {
-    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Đã gửi lúc ${formatSavedTime(sub.submittedAt)}</span>`;
+  const history = getRoleSubmissionHistory(roleKey);
+  if (history.length > 0) {
+    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Đã gửi ${history.length} bản (mới nhất: ${formatSavedTime(history[0].submittedAt)})</span>`;
   }
   return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200">Chưa gửi cho Điều phối viên</span>`;
 }
 
-export function renderSaveActionBar(itemId, savedTime = '') {
+export function renderSaveActionBar(itemId) {
   const dirty = hasItemDraft(itemId);
   return `
     <div id="save-bar-${itemId}" class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-sky-100">
       <div class="flex flex-wrap items-center gap-2">
-        ${savedTime ? `<span class="text-xs font-medium text-slate-500">Lưu lần cuối: <strong class="text-sky-900">${savedTime}</strong></span>` : ''}
         <span data-dirty-badge class="${dirty ? '' : 'hidden'} text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
           Có thay đổi chưa lưu
         </span>
@@ -1083,31 +1106,16 @@ export function openOriginalPreviewModal() {
   openModal('original-preview-modal');
 }
 
-export function printPreFinalOnly() {
-  const printEl = document.getElementById('print-area');
-  if (!printEl) return;
-  printEl.innerHTML = buildPreFinalHTML();
-  window.print();
-}
-
-export function printOriginalOnly() {
-  if (currentPageKey === 'bt1' || currentPageKey === 'bt2') return;
-  const printEl = document.getElementById('print-area');
-  if (!printEl) return;
-  printEl.innerHTML = buildOriginalSourceHTML();
-  window.print();
-}
-
-// Xây dựng nội dung bảng xem lại bản dịch đã gửi (tuân thủ nghiêm ngặt chế độ làm mù cho BT1/BT2)
+// Xây dựng danh sách toàn bộ các bản dịch đã gửi (sắp xếp từ mới tới cũ, không thay thế hay xóa)
 export function buildSubmittedTranslationHTML(roleKey) {
   const roleNames = {
-    t1: 'Dịch xuôi T1 (Tiếng Việt)',
-    t2: 'Dịch xuôi T2 (Tiếng Việt)',
-    bt1: 'Dịch ngược BT1 (Tiếng Anh)',
-    bt2: 'Dịch ngược BT2 (Tiếng Anh)'
+    t1: 'Dịch xuôi T1',
+    t2: 'Dịch xuôi T2',
+    bt1: 'Dịch ngược BT1',
+    bt2: 'Dịch ngược BT2'
   };
-  const sub = state.submissions[roleKey];
-  if (!sub || !sub.submitted) {
+  const history = getRoleSubmissionHistory(roleKey);
+  if (history.length === 0) {
     return `
       <div class="bg-white p-8 rounded-xl border border-sky-200 text-center space-y-2 max-w-2xl mx-auto">
         <div class="text-base font-bold text-sky-950">${roleNames[roleKey] || roleKey.toUpperCase()}</div>
@@ -1118,57 +1126,73 @@ export function buildSubmittedTranslationHTML(roleKey) {
 
   const isBack = roleKey === 'bt1' || roleKey === 'bt2';
   const orderedIds = getOrderedItemIds();
-  const rowsHtml = orderedIds.map((id, idx) => {
-    const item = state.items[id];
-    const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
-    const referenceText = isBack
-      ? (item && item.t12 ? escapeHtml(stripLeadingNumber(item.t12)) : '<em class="text-slate-400">Trống</em>')
-      : (item && item.source ? escapeHtml(stripLeadingNumber(item.source)) : '<em class="text-slate-400">Trống</em>');
-    const translatedText = snapItem.text
-      ? escapeHtml(stripLeadingNumber(snapItem.text))
-      : '<em class="text-slate-400">Trống</em>';
-    const noteText = snapItem.note
-      ? escapeHtml(snapItem.note)
-      : '<span class="text-slate-400">—</span>';
-
-    return `
-      <tr class="border-b border-sky-100 hover:bg-sky-50/40">
-        <td class="py-2.5 px-3 font-bold text-sky-900 align-top w-14 text-center">${idx + 1}</td>
-        <td class="py-2.5 px-3 text-slate-700 align-top w-[35%] whitespace-pre-wrap">${referenceText}</td>
-        <td class="py-2.5 px-3 text-sky-950 font-medium align-top w-[38%] whitespace-pre-wrap">${translatedText}</td>
-        <td class="py-2.5 px-3 text-slate-600 text-xs align-top whitespace-pre-wrap">${noteText}</td>
-      </tr>
-    `;
-  }).join('');
+  const totalVersions = history.length;
 
   return `
-    <div class="bg-white p-5 sm:p-6 rounded-xl border border-sky-200 shadow-sm space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-3">
-        <div>
-          <h4 class="text-base font-bold text-sky-950">Bản đã gửi: ${roleNames[roleKey] || roleKey.toUpperCase()}</h4>
-          <div class="text-xs text-slate-600 mt-0.5">
-            Người gửi: <strong class="text-sky-900">${escapeHtml(sub.submittedBy || '—')}</strong>
-            • Thời gian gửi: <strong class="text-sky-900">${formatSavedTime(sub.submittedAt) || '—'}</strong>
-          </div>
-        </div>
-        <span class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-          Hoàn thành ${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục
-        </span>
+    <div class="space-y-4">
+      <div class="text-xs font-semibold text-sky-800">
+        Tổng cộng ${totalVersions} lần gửi (sắp xếp từ mới tới cũ)
       </div>
+      ${history.map((sub, vIdx) => {
+        const versionNum = totalVersions - vIdx;
+        const isLatest = vIdx === 0;
+        const rowsHtml = orderedIds.map((id, idx) => {
+          const item = state.items[id];
+          const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
+          const referenceText = isBack
+            ? (item && item.t12 ? escapeHtml(stripLeadingNumber(item.t12)) : '<em class="text-slate-400">Trống</em>')
+            : (item && item.source ? escapeHtml(stripLeadingNumber(item.source)) : '<em class="text-slate-400">Trống</em>');
+          const translatedText = snapItem.text
+            ? escapeHtml(stripLeadingNumber(snapItem.text))
+            : '<em class="text-slate-400">Trống</em>';
+          const noteText = snapItem.note
+            ? escapeHtml(snapItem.note)
+            : '<span class="text-slate-400">—</span>';
 
-      <div class="overflow-x-auto">
-        <table class="w-full border-collapse text-sm">
-          <thead>
-            <tr class="bg-sky-50 border-b border-sky-200 text-xs uppercase tracking-wider text-sky-900">
-              <th class="py-2.5 px-3 text-center w-14">STT</th>
-              <th class="py-2.5 px-3 text-left">${isBack ? 'Bản Tiếng Việt (T-12)' : 'Bản gốc Tiếng Anh'}</th>
-              <th class="py-2.5 px-3 text-left">${isBack ? `Bản dịch ngược ${roleKey.toUpperCase()} (EN)` : `Bản dịch ${roleKey.toUpperCase()} (VI)`}</th>
-              <th class="py-2.5 px-3 text-left">Ghi chú</th>
+          return `
+            <tr class="border-b border-sky-100 hover:bg-sky-50/40">
+              <td class="py-2.5 px-3 font-bold text-sky-900 align-top w-14 text-center">${idx + 1}</td>
+              <td class="py-2.5 px-3 text-slate-700 align-top w-[35%] whitespace-pre-wrap">${referenceText}</td>
+              <td class="py-2.5 px-3 text-sky-950 font-medium align-top w-[38%] whitespace-pre-wrap">${translatedText}</td>
+              <td class="py-2.5 px-3 text-slate-600 text-xs align-top whitespace-pre-wrap">${noteText}</td>
             </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-      </div>
+          `;
+        }).join('');
+
+        return `
+          <details ${isLatest ? 'open' : ''} class="bg-white rounded-xl border ${isLatest ? 'border-sky-300' : 'border-sky-200'} shadow-sm overflow-hidden">
+            <summary class="cursor-pointer list-none px-5 py-3.5 bg-sky-50/70 hover:bg-sky-100/70 flex flex-wrap items-center justify-between gap-2 transition">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold ${isLatest ? 'bg-sky-500 text-white' : 'bg-sky-100 text-sky-900'}">
+                  Lần gửi #${versionNum}${isLatest ? ' • Mới nhất' : ''}
+                </span>
+                <span class="text-sm font-bold text-sky-950">${roleNames[roleKey] || roleKey.toUpperCase()}</span>
+                <span class="text-xs text-slate-600">
+                  • Người gửi: <strong class="text-sky-900">${escapeHtml(sub.submittedBy || '—')}</strong>
+                  • Lúc: <strong class="text-sky-900">${formatSavedTime(sub.submittedAt) || '—'}</strong>
+                </span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                ${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục
+              </span>
+            </summary>
+
+            <div class="p-4 sm:p-5 overflow-x-auto border-t border-sky-100">
+              <table class="w-full border-collapse text-sm">
+                <thead>
+                  <tr class="bg-sky-50 border-b border-sky-200 text-xs uppercase tracking-wider text-sky-900">
+                    <th class="py-2.5 px-3 text-center w-14">STT</th>
+                    <th class="py-2.5 px-3 text-left">${isBack ? 'Bản Tiếng Việt T-12' : 'Bản gốc Tiếng Anh'}</th>
+                    <th class="py-2.5 px-3 text-left">${isBack ? `Bản dịch ngược ${roleKey.toUpperCase()}` : `Bản dịch ${roleKey.toUpperCase()}`}</th>
+                    <th class="py-2.5 px-3 text-left">Ghi chú</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </details>
+        `;
+      }).join('')}
     </div>
   `;
 }
@@ -1180,8 +1204,8 @@ function renderSubmittedModalContent() {
 
   if (titleEl) {
     titleEl.textContent = currentSubmittedModalAllowSwitch
-      ? 'Xem lại các bản dịch đã gửi cho Điều phối viên'
-      : `Xem lại bản dịch ${currentSubmittedModalRole.toUpperCase()} đã gửi`;
+      ? 'Lịch sử các bản dịch đã gửi cho Điều phối viên'
+      : `Lịch sử bản dịch ${currentSubmittedModalRole.toUpperCase()} đã gửi`;
   }
 
   let tabsHtml = '';
@@ -1196,7 +1220,7 @@ function renderSubmittedModalContent() {
       <div class="flex flex-wrap items-center gap-2 mb-4">
         ${roles.map(r => {
           const active = currentSubmittedModalRole === r.key;
-          const done = isRoleSubmitted(r.key);
+          const count = getRoleSubmissionHistory(r.key).length;
           return `
             <button type="button" onclick="switchSubmittedModalRole('${r.key}')" class="px-3.5 py-2 text-xs font-semibold rounded-xl border transition flex items-center gap-1.5 ${
               active
@@ -1206,10 +1230,10 @@ function renderSubmittedModalContent() {
               <span>${r.label}</span>
               <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                 active
-                  ? (done ? 'bg-emerald-400/30 text-white' : 'bg-white/20 text-white')
-                  : (done ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')
+                  ? (count > 0 ? 'bg-emerald-400/30 text-white' : 'bg-white/20 text-white')
+                  : (count > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')
               }">
-                ${done ? '✓ Đã gửi' : 'Chưa gửi'}
+                ${count > 0 ? `${count} bản` : 'Chưa gửi'}
               </span>
             </button>
           `;
@@ -1222,7 +1246,6 @@ function renderSubmittedModalContent() {
 }
 
 export function openSubmittedModal(roleKey = 't1', allowSwitch = false) {
-  // Đảm bảo dịch giả chỉ được xem đúng bản dịch của chính mình
   const lockedRoles = ['t1', 't2', 'bt1', 'bt2'];
   if (lockedRoles.includes(currentPageKey)) {
     currentSubmittedModalRole = currentPageKey;
@@ -1239,13 +1262,6 @@ export function switchSubmittedModalRole(roleKey) {
   if (!currentSubmittedModalAllowSwitch) return;
   currentSubmittedModalRole = roleKey;
   renderSubmittedModalContent();
-}
-
-export function printSubmittedOnly() {
-  const printEl = document.getElementById('print-area');
-  if (!printEl) return;
-  printEl.innerHTML = buildSubmittedTranslationHTML(currentSubmittedModalRole);
-  window.print();
 }
 
 export function escapeHtml(str) {
@@ -1294,11 +1310,8 @@ export function registerCommonWindowHandlers(extraHandlers = {}) {
     confirmSubmitTranslation,
     openPreviewModal,
     openOriginalPreviewModal,
-    printPreFinalOnly,
-    printOriginalOnly,
     openSubmittedModal,
     switchSubmittedModalRole,
-    printSubmittedOnly,
     ...extraHandlers
   });
 }
