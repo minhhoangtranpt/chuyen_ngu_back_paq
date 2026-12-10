@@ -130,6 +130,8 @@ let isCloudConnected = false;
 let activeUnsubscribers = [];
 let currentPageKey = 'login';
 let currentRenderCallback = () => {};
+let currentSubmittedModalRole = 't1';
+let currentSubmittedModalAllowSwitch = false;
 
 export function getAuthInstance() { return auth; }
 export function getDb() { return db; }
@@ -1096,6 +1098,156 @@ export function printOriginalOnly() {
   window.print();
 }
 
+// Xây dựng nội dung bảng xem lại bản dịch đã gửi (tuân thủ nghiêm ngặt chế độ làm mù cho BT1/BT2)
+export function buildSubmittedTranslationHTML(roleKey) {
+  const roleNames = {
+    t1: 'Dịch xuôi T1 (Tiếng Việt)',
+    t2: 'Dịch xuôi T2 (Tiếng Việt)',
+    bt1: 'Dịch ngược BT1 (Tiếng Anh)',
+    bt2: 'Dịch ngược BT2 (Tiếng Anh)'
+  };
+  const sub = state.submissions[roleKey];
+  if (!sub || !sub.submitted) {
+    return `
+      <div class="bg-white p-8 rounded-xl border border-sky-200 text-center space-y-2 max-w-2xl mx-auto">
+        <div class="text-base font-bold text-sky-950">${roleNames[roleKey] || roleKey.toUpperCase()}</div>
+        <p class="text-sm text-amber-700">Chưa có bản dịch nào được gửi cho Điều phối viên.</p>
+      </div>
+    `;
+  }
+
+  const isBack = roleKey === 'bt1' || roleKey === 'bt2';
+  const orderedIds = getOrderedItemIds();
+  const rowsHtml = orderedIds.map((id, idx) => {
+    const item = state.items[id];
+    const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
+    const referenceText = isBack
+      ? (item && item.t12 ? escapeHtml(stripLeadingNumber(item.t12)) : '<em class="text-slate-400">Trống</em>')
+      : (item && item.source ? escapeHtml(stripLeadingNumber(item.source)) : '<em class="text-slate-400">Trống</em>');
+    const translatedText = snapItem.text
+      ? escapeHtml(stripLeadingNumber(snapItem.text))
+      : '<em class="text-slate-400">Trống</em>';
+    const noteText = snapItem.note
+      ? escapeHtml(snapItem.note)
+      : '<span class="text-slate-400">—</span>';
+
+    return `
+      <tr class="border-b border-sky-100 hover:bg-sky-50/40">
+        <td class="py-2.5 px-3 font-bold text-sky-900 align-top w-14 text-center">${idx + 1}</td>
+        <td class="py-2.5 px-3 text-slate-700 align-top w-[35%] whitespace-pre-wrap">${referenceText}</td>
+        <td class="py-2.5 px-3 text-sky-950 font-medium align-top w-[38%] whitespace-pre-wrap">${translatedText}</td>
+        <td class="py-2.5 px-3 text-slate-600 text-xs align-top whitespace-pre-wrap">${noteText}</td>
+      </tr>
+    `;
+  }).join('');
+
+  return `
+    <div class="bg-white p-5 sm:p-6 rounded-xl border border-sky-200 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 pb-3">
+        <div>
+          <h4 class="text-base font-bold text-sky-950">Bản đã gửi: ${roleNames[roleKey] || roleKey.toUpperCase()}</h4>
+          <div class="text-xs text-slate-600 mt-0.5">
+            Người gửi: <strong class="text-sky-900">${escapeHtml(sub.submittedBy || '—')}</strong>
+            • Thời gian gửi: <strong class="text-sky-900">${formatSavedTime(sub.submittedAt) || '—'}</strong>
+          </div>
+        </div>
+        <span class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          Hoàn thành ${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục
+        </span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full border-collapse text-sm">
+          <thead>
+            <tr class="bg-sky-50 border-b border-sky-200 text-xs uppercase tracking-wider text-sky-900">
+              <th class="py-2.5 px-3 text-center w-14">STT</th>
+              <th class="py-2.5 px-3 text-left">${isBack ? 'Bản Tiếng Việt (T-12)' : 'Bản gốc Tiếng Anh'}</th>
+              <th class="py-2.5 px-3 text-left">${isBack ? `Bản dịch ngược ${roleKey.toUpperCase()} (EN)` : `Bản dịch ${roleKey.toUpperCase()} (VI)`}</th>
+              <th class="py-2.5 px-3 text-left">Ghi chú</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderSubmittedModalContent() {
+  const titleEl = document.getElementById('submitted-preview-modal-title');
+  const bodyEl = document.getElementById('submitted-preview-modal-body');
+  if (!bodyEl) return;
+
+  if (titleEl) {
+    titleEl.textContent = currentSubmittedModalAllowSwitch
+      ? 'Xem lại các bản dịch đã gửi cho Điều phối viên'
+      : `Xem lại bản dịch ${currentSubmittedModalRole.toUpperCase()} đã gửi`;
+  }
+
+  let tabsHtml = '';
+  if (currentSubmittedModalAllowSwitch) {
+    const roles = [
+      { key: 't1', label: 'Dịch xuôi T1' },
+      { key: 't2', label: 'Dịch xuôi T2' },
+      { key: 'bt1', label: 'Dịch ngược BT1' },
+      { key: 'bt2', label: 'Dịch ngược BT2' }
+    ];
+    tabsHtml = `
+      <div class="flex flex-wrap items-center gap-2 mb-4">
+        ${roles.map(r => {
+          const active = currentSubmittedModalRole === r.key;
+          const done = isRoleSubmitted(r.key);
+          return `
+            <button type="button" onclick="switchSubmittedModalRole('${r.key}')" class="px-3.5 py-2 text-xs font-semibold rounded-xl border transition flex items-center gap-1.5 ${
+              active
+                ? 'bg-sky-500 text-white border-sky-600 shadow-sm'
+                : 'bg-white text-sky-900 border-sky-200 hover:bg-sky-50'
+            }">
+              <span>${r.label}</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                active
+                  ? (done ? 'bg-emerald-400/30 text-white' : 'bg-white/20 text-white')
+                  : (done ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')
+              }">
+                ${done ? '✓ Đã gửi' : 'Chưa gửi'}
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  bodyEl.innerHTML = tabsHtml + buildSubmittedTranslationHTML(currentSubmittedModalRole);
+}
+
+export function openSubmittedModal(roleKey = 't1', allowSwitch = false) {
+  // Đảm bảo dịch giả chỉ được xem đúng bản dịch của chính mình
+  const lockedRoles = ['t1', 't2', 'bt1', 'bt2'];
+  if (lockedRoles.includes(currentPageKey)) {
+    currentSubmittedModalRole = currentPageKey;
+    currentSubmittedModalAllowSwitch = false;
+  } else {
+    currentSubmittedModalRole = roleKey || 't1';
+    currentSubmittedModalAllowSwitch = Boolean(allowSwitch);
+  }
+  renderSubmittedModalContent();
+  openModal('submitted-preview-modal');
+}
+
+export function switchSubmittedModalRole(roleKey) {
+  if (!currentSubmittedModalAllowSwitch) return;
+  currentSubmittedModalRole = roleKey;
+  renderSubmittedModalContent();
+}
+
+export function printSubmittedOnly() {
+  const printEl = document.getElementById('print-area');
+  if (!printEl) return;
+  printEl.innerHTML = buildSubmittedTranslationHTML(currentSubmittedModalRole);
+  window.print();
+}
+
 export function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -1144,6 +1296,9 @@ export function registerCommonWindowHandlers(extraHandlers = {}) {
     openOriginalPreviewModal,
     printPreFinalOnly,
     printOriginalOnly,
+    openSubmittedModal,
+    switchSubmittedModalRole,
+    printSubmittedOnly,
     ...extraHandlers
   });
 }
