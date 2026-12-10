@@ -882,16 +882,23 @@ export function clampItemIndex(total) {
 
 export function renderItemStepperBar(filteredIds, currentIdx, targetField) {
   const total = filteredIds.length;
+  const totalAll = getOrderedItemIds().length;
   const currentId = filteredIds[currentIdx];
+  const currentItemNo = getItemOrdinal(currentId);
+  const statusLabel = state.filterGroup === 'UNFINISHED'
+    ? `Đang xem <span class="text-sky-600">Mục ${currentItemNo}</span> <span class="text-xs font-medium text-slate-500">(${currentIdx + 1}/${total} mục chưa hoàn thành)</span>`
+    : `Đang xem <span class="text-sky-600">Mục ${currentItemNo}</span> / ${totalAll}`;
+
   return `
     <div class="bg-white rounded-2xl p-3.5 border border-sky-100 shadow-sm space-y-3">
-      <!-- Tầng 1: Thứ tự các mục -->
+      <!-- Tầng 1: Thứ tự các mục (giữ đúng số thứ tự gốc khi áp bộ lọc) -->
       <div class="space-y-2">
         <div class="text-sm font-bold text-sky-950">
-          Đang xem mục <span class="text-sky-600">${currentIdx + 1}</span> / ${total}
+          ${statusLabel}
         </div>
         <div class="flex flex-wrap gap-1.5">
           ${filteredIds.map((id, idx) => {
+            const itemNo = getItemOrdinal(id);
             const isCurrent = idx === currentIdx;
             const isDone = (state.items[id]?.[targetField] || '').trim().length > 0;
             const cls = isCurrent
@@ -900,8 +907,8 @@ export function renderItemStepperBar(filteredIds, currentIdx, targetField) {
                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                 : 'bg-sky-50/40 text-slate-600 border-sky-100 hover:bg-sky-100');
             return `
-              <button onclick="goToItem(${idx}, '${currentId}')" title="Mục ${idx + 1}" class="px-2.5 py-1 text-xs font-semibold rounded-md border transition ${cls}">
-                ${idx + 1}
+              <button onclick="goToItem(${idx}, '${currentId}')" title="Mục ${itemNo}" class="px-2.5 py-1 text-xs font-semibold rounded-md border transition ${cls}">
+                ${itemNo}
               </button>
             `;
           }).join('')}
@@ -917,6 +924,37 @@ export function renderItemStepperBar(filteredIds, currentIdx, targetField) {
           Mục sau →
         </button>
       </div>
+    </div>
+  `;
+}
+
+export function renderFilterBar(targetField, { showSearch = true } = {}) {
+  const orderedIds = getOrderedItemIds();
+  const totalCount = orderedIds.length;
+  const unfinishedCount = orderedIds.filter(id => !(state.items[id]?.[targetField] || '').trim()).length;
+  const filters = [
+    { key: 'ALL', label: `Tất cả (${totalCount})` },
+    { key: 'UNFINISHED', label: `Chưa hoàn thành (${unfinishedCount})` }
+  ];
+  return `
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div class="flex flex-wrap items-center gap-2">
+        ${filters.map(f => `
+          <button onclick="setFilter('${f.key}')" class="px-3.5 py-1.5 text-sm font-medium rounded-lg transition ${
+            state.filterGroup === f.key
+              ? 'bg-sky-500 text-white shadow-sm'
+              : 'bg-white border border-sky-200 text-sky-800 hover:bg-sky-50'
+          }">
+            ${f.label}
+          </button>
+        `).join('')}
+      </div>
+      ${showSearch ? `
+        <div class="relative w-full sm:w-64">
+          <input type="text" aria-label="Tìm kiếm" value="${escapeHtml(state.searchQuery)}" oninput="setSearchQuery(this.value)" class="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-sky-200 bg-white focus:ring-2 focus:ring-sky-400 outline-none" />
+          <svg class="w-4 h-4 text-sky-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+        </div>
+      ` : ''}
     </div>
   `;
 }
