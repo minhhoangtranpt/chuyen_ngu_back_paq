@@ -330,6 +330,62 @@ function copyInviteInfo(accId) {
   showToast(`Đã sao chép thông tin mời cho ${acc.name}.`, 'success');
 }
 
+function encodeAutoLoginPayload(email, password) {
+  const jsonStr = JSON.stringify({ e: email.trim().toLowerCase(), p: password });
+  return btoa(unescape(encodeURIComponent(jsonStr)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+function openAutoLoginModal(accId) {
+  const acc = state.accounts.find(a => a.id === accId);
+  if (!acc) return;
+  document.getElementById('autolink-acc-id').value = acc.id;
+  document.getElementById('autolink-acc-name').textContent = acc.name || acc.email;
+  document.getElementById('autolink-acc-email').textContent = acc.email;
+  document.getElementById('autolink-password').value = '';
+  document.getElementById('autolink-output').value = '';
+  document.getElementById('autolink-result-box').classList.add('hidden');
+  openModal('auto-login-link-modal');
+}
+
+function generateAutoLoginLink(e) {
+  e.preventDefault();
+  const accId = document.getElementById('autolink-acc-id').value;
+  const password = document.getElementById('autolink-password').value;
+  const acc = state.accounts.find(a => a.id === accId);
+  if (!acc || !password) return;
+
+  const baseUrl = window.location.href.replace(/[^/]*$/, '');
+  const token = encodeAutoLoginPayload(acc.email, password);
+  const fullUrl = `${baseUrl}index.html#auto=${encodeURIComponent(token)}`;
+
+  document.getElementById('autolink-output').value = fullUrl;
+  document.getElementById('autolink-result-box').classList.remove('hidden');
+  showToast(`Đã tạo liên kết tự động đăng nhập cho ${acc.name}.`, 'success');
+}
+
+function copyGeneratedAutoLink(withInviteText = false) {
+  const link = document.getElementById('autolink-output').value.trim();
+  if (!link) return;
+  const accId = document.getElementById('autolink-acc-id').value;
+  const acc = state.accounts.find(a => a.id === accId);
+  const text = withInviteText && acc
+    ? `Mời tham gia Chuyển ngữ - Back Pain Attitudes Questionnaire\n- Chuyên gia: ${acc.name}\n- Vai trò: ${ROLE_LABELS[acc.role]}\n- Bấm vào đường dẫn sau để tự động đăng nhập:\n${link}`
+    : link;
+
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (_) {}
+  document.body.removeChild(ta);
+  showToast(withInviteText ? 'Đã sao chép lời mời kèm đường dẫn tự động đăng nhập.' : 'Đã sao chép đường dẫn tự động đăng nhập.', 'success');
+}
+
 function openSourceModal() {
   const body = document.getElementById('source-modal-body');
   if (!body) return;
@@ -762,6 +818,9 @@ function renderAccounts() {
                   </td>
                   <td class="px-4 py-3 font-mono text-slate-700 text-xs">${escapeHtml(acc.email)}</td>
                   <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                    <button onclick="openAutoLoginModal('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold transition">
+                      Tạo link ĐN
+                    </button>
                     <button onclick="copyInviteInfo('${escapeAttr(acc.id)}')" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-semibold transition">
                       Sao chép
                     </button>
@@ -1251,6 +1310,9 @@ registerCommonWindowHandlers({
   saveAccountForm,
   confirmDeleteAccount,
   copyInviteInfo,
+  openAutoLoginModal,
+  generateAutoLoginLink,
+  copyGeneratedAutoLink,
   openSourceModal,
   saveSourceItems,
   openExportModal,
