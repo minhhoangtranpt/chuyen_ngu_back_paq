@@ -48,6 +48,9 @@ export const MANUAL_FIREBASE_CONFIG = {
   measurementId: "G-FYMM0VVRYS"
 };
 
+// Dán đường dẫn Web App từ Google Apps Script (auto_mail_gas.gs) để tự động gửi mail minh chứng
+export const AUTO_MAIL_WEBHOOK_URL = "";
+
 export const appId = typeof __app_id !== 'undefined' ? __app_id : 'chuyen-ngu-back-paq';
 export const firebaseConfig =
   typeof __firebase_config !== 'undefined'
@@ -270,7 +273,18 @@ export function showWorkspace() {
 export function updateHeaderUserBar() {
   if (!state.currentUser) return;
   const nameEl = document.getElementById('user-display-name');
-  if (nameEl) nameEl.textContent = state.currentUser.name || state.currentUser.email;
+  if (nameEl) {
+    const displayName = (state.currentUser.name || '').trim();
+    const loginEmail = ((fbUser && fbUser.email) || state.currentUser.email || '').trim();
+    if (displayName && loginEmail && displayName.toLowerCase() !== loginEmail.toLowerCase()) {
+      nameEl.innerHTML = `
+        <div class="text-xs font-bold text-sky-950 leading-tight">${escapeHtml(displayName)}</div>
+        <div class="text-[11px] font-mono text-sky-700 leading-tight">${escapeHtml(loginEmail)}</div>
+      `;
+    } else {
+      nameEl.textContent = loginEmail || displayName || '—';
+    }
+  }
 
   const backCoordLink = document.getElementById('back-to-coordinator-link');
   if (backCoordLink) {
@@ -887,6 +901,71 @@ async function computeSha256Hex(text) {
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }
 
+// Tạo dữ liệu và tự động gửi email minh chứng cho Điều phối viên + Người dịch qua Google Apps Script
+function buildAutoProofEmailPayload(record) {
+  const roleNames = {
+    t1: 'Dịch xuôi T1',
+    t2: 'Dịch xuôi T2',
+    bt1: 'Dịch ngược BT1',
+    bt2: 'Dịch ngược BT2'
+  };
+  const roleLabel = roleNames[record.roleKey] || String(record.roleKey || '').toUpperCase();
+  const isBack = record.roleKey === 'bt1' || record.roleKey === 'bt2';
+  const orderedIds = getOrderedItemIds();
+  const coordinatorEmails = state.accounts
+    .filter(a => a.role === 'coordinator' && a.email)
+    .map(a => a.email.trim().toLowerCase());
+
+  const itemsList = orderedIds.map((id, idx) => {
+    const item = state.items[id] || {};
+    const snapItem = (record.snapshot && record.snapshot[id]) || { text: '', note: '' };
+    return {
+      stt: idx + 1,
+      reference: isBack ? stripLeadingNumber(item.t12 || '') : stripLeadingNumber(item.source || ''),
+      translation: stripLeadingNumber(snapItem.text || ''),
+      note: snapItem.note || ''
+    };
+  });
+
+  return {
+    coordinatorEmails: [...new Set(coordinatorEmails)],
+    translatorEmail: (record.submittedByEmail || '').trim().toLowerCase(),
+    translatorName: record.submittedBy || '',
+    translatorUid: record.submittedByUid || '',
+    roleKey: record.roleKey || '',
+    roleLabel,
+    isBack,
+    versionId: record.id || '',
+    submittedAt: formatSavedTime(record.submittedAt) || record.submittedAt || '',
+    completedCount: record.completedCount || orderedIds.length,
+    totalCount: record.totalCount || orderedIds.length,
+    sha256Hash: record.sha256Hash || '',
+    signatureDataUrl: record.signatureDataUrl || '',
+    subject: `[Minh chứng Back-PAQ-10] ${roleLabel} - ${record.submittedBy || record.submittedByEmail}`,
+    items: itemsList
+  };
+}
+
+async function sendAutoProofEmail(record) {
+  const webhookUrl = (AUTO_MAIL_WEBHOOK_URL || '').trim();
+  if (!webhookUrl) {
+    return { sent: false, reason: 'not_configured' };
+  }
+  try {
+    const payload = buildAutoProofEmailPayload(record);
+    await fetch(webhookUrl, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    return { sent: true };
+  } catch (err) {
+    console.error('Auto proof email error:', err);
+    return { sent: false, reason: 'error' };
+  }
+}
+
 function ensureSignatureProofModal() {
   let modal = document.getElementById('signature-proof-modal');
   if (modal) return modal;
@@ -1128,10 +1207,19 @@ export async function finalizeSignatureSubmission() {
       ...state.submissionHistory[roleKey].filter(x => x.id !== sub.id)
     ];
 
+    // Tự động gửi email minh chứng bản dịch cho Điều phối viên và chính Người dịch
+    const mailResult = await sendAutoProofEmail(localRecord);
+
     pendingSignatureSubmission = null;
     closeModal('signature-proof-modal');
     triggerRender();
-    showToast(`Đã ký xác nhận, tạo mã SHA-256 và gửi bản dịch ${roleKey.toUpperCase()} thành công!`, 'success');
+    if (mailResult.sent) {
+      showToast(`Đã ký xác nhận, niêm phong SHA-256 và gửi email minh chứng cho Điều phối viên & ${sub.submittedByEmail}!`, 'success');
+    } else if (mailResult.reason === 'not_configured') {
+      showToast(`Đã lưu bản dịch & mã SHA-256 lên Firebase (chưa cấu hình AUTO_MAIL_WEBHOOK_URL để gửi mail tự động).`, 'info');
+    } else {
+      showToast(`Đã lưu bản dịch lên Firebase, nhưng gửi email tự động gặp lỗi kết nối.`, 'error');
+    }
   } catch (err) {
     console.error('Signature submission error:', err);
     showToast('Lỗi khi lưu bản dịch lên Firebase.', 'error');
