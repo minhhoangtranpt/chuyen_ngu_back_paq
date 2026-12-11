@@ -25,9 +25,9 @@ function formatGoogleAuthError(err) {
     case 'auth/cancelled-popup-request':
       return 'Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất.';
     case 'auth/operation-not-allowed':
-      return 'Phương thức đăng nhập Google chưa được bật trong Firebase Console (Authentication → Sign-in method → Google).';
+      return 'Phương thức đăng nhập bằng Google chưa được kích hoạt trên hệ thống.';
     case 'auth/unauthorized-domain':
-      return 'Tên miền hiện tại chưa được cấp phép trong Firebase Console (Authentication → Settings → Authorized domains).';
+      return 'Tên miền hiện tại chưa được cấp phép đăng nhập.';
     case 'auth/network-request-failed':
       return 'Lỗi kết nối mạng. Vui lòng kiểm tra Internet và thử lại.';
     default:
@@ -42,7 +42,7 @@ async function handleGoogleLogin() {
   const auth = getAuthInstance();
 
   if (!auth) {
-    showLoginError('Chưa kết nối được Firebase Authentication.');
+    showLoginError('Chưa kết nối được hệ thống xác thực.');
     return;
   }
 
