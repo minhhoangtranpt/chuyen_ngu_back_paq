@@ -1,5 +1,6 @@
 // ============================================================================
-// Lõi dùng chung & đồng bộ Firebase Firestore (common.js)
+// Lõi dùng chung & đồng bộ dữ liệu (common.js)
+// Phiên bản tập trung: Chỉ Dịch xuôi (không phân biệt T1/T2) & Điều phối viên
 // ============================================================================
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -34,7 +35,7 @@ export {
 };
 
 // ============================================================================
-// 1. CẤU HÌNH FIREBASE
+// 1. CẤU HÌNH KẾT NỐI MÁY CHỦ DỮ LIỆU
 // ============================================================================
 export const MANUAL_FIREBASE_CONFIG = {
   apiKey: "AIzaSyDTcb9gUB0bNRe9EKXhk0pTdc_gLlJe4l8",
@@ -52,24 +53,20 @@ export const firebaseConfig =
     ? JSON.parse(__firebase_config)
     : MANUAL_FIREBASE_CONFIG;
 
+// Chuẩn hóa vai trò: chỉ giữ Điều phối viên và Dịch giả xuôi (tương thích tài khoản cũ)
+export function normalizeRole(role) {
+  if (role === 'coordinator' || role === 't12') return 'coordinator';
+  return 'forward';
+}
+
 export const ROLE_PAGES = {
   coordinator: './coordinator.html',
-  t12: './coordinator.html',
-  t1: './forward.html',
-  t2: './forward.html',
-  bt1: './back.html',
-  bt2: './back.html',
-  expert: './expert.html'
+  forward: './forward.html'
 };
 
 export const ROLE_LABELS = {
   coordinator: 'Điều phối viên',
-  t1: 'Dịch giả xuôi T1',
-  t2: 'Dịch giả xuôi T2',
-  t12: 'Tổng hợp T-12',
-  bt1: 'Dịch giả ngược BT1',
-  bt2: 'Dịch giả ngược BT2',
-  expert: 'Thành viên Hội đồng chuyên gia'
+  forward: 'Dịch giả xuôi'
 };
 
 export const DEFAULT_SOURCE_ITEMS = [
@@ -91,160 +88,114 @@ export const DEFAULT_SOURCE_ITEMS = [
   { id: 'ITEM_4', group: 'C', groupLabel: 'Các phần & 10 mục', source: '4. A twinge in your back can be the first sign of a serious injury' },
   { id: 'SEC_3', group: 'C', groupLabel: 'Các phần & 10 mục', source: 'THESE QUESTIONS ARE ABOUT WHAT YOU SHOULD DO IF YOU HAVE BACK PAIN' },
   { id: 'ITEM_5', group: 'C', groupLabel: 'Các phần & 10 mục', source: '5. If you have back pain you should avoid exercise' },
-  { id: 'ITEM_6', group: 'C', groupLabel: 'Các phần & 10 mục', source: '6. If you have back pain you should try to stay active' },
-  { id: 'SEC_4', group: 'C', groupLabel: 'Các phần & 10 mục', source: 'THESE QUESTIONS ARE ABOUT RECOVERING FROM BACK PAIN' },
-  { id: 'ITEM_7', group: 'C', groupLabel: 'Các phần & 10 mục', source: '7. Focussing on things other than your back helps you to recover from back pain' },
-  { id: 'ITEM_8', group: 'C', groupLabel: 'Các phần & 10 mục', source: '8. Expecting your back pain to get better helps you to recover from back pain' },
-  { id: 'ITEM_9', group: 'C', groupLabel: 'Các phần & 10 mục', source: '9. Once you have had back pain there is always a weakness' },
-  { id: 'ITEM_10', group: 'C', groupLabel: 'Các phần & 10 mục', source: '10. There is a high chance that an episode of back pain will not resolve' }
-];
+export function showLoginScreen(errorMessage = '') {
+  hideLoadingScreen();
+  const workEl = document.getElementById('workspace-wrapper');
+  if (workEl) workEl.classList.add('hidden');
+  const loginEl = document.getElementById('login-screen');
+  if (loginEl) loginEl.classList.remove('hidden');
 
-export const EXPERT_SCORE_RUBRIC = [
-  {
-    score: 1,
-    level: 'Không phù hợp',
-    meaning: 'Bản dịch sai nghĩa hoặc làm mất hoàn toàn nội dung của bản gốc; phải dịch lại.',
-    activeClass: 'bg-rose-600 text-white border-rose-700 ring-2 ring-rose-200',
-    idleClass: 'bg-white text-rose-800 border-rose-200 hover:bg-rose-50'
-  },
-  {
-    score: 2,
-    level: 'Ít phù hợp',
-    meaning: 'Truyền tải được một phần ý nghĩa nhưng còn sai lệch/mơ hồ; cần chỉnh sửa đáng kể.',
-    activeClass: 'bg-amber-500 text-white border-amber-600 ring-2 ring-amber-200',
-    idleClass: 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
-  },
-  {
-    score: 3,
-    level: 'Phù hợp',
-    meaning: 'Truyền tải đúng ý nghĩa, chỉ cần chỉnh sửa nhỏ về từ ngữ hoặc cách diễn đạt.',
-    activeClass: 'bg-sky-600 text-white border-sky-700 ring-2 ring-sky-200',
-    idleClass: 'bg-white text-sky-800 border-sky-200 hover:bg-sky-50'
-  },
-  {
-    score: 4,
-    level: 'Rất phù hợp',
-    meaning: 'Tương đương hoàn toàn với bản gốc về ngữ nghĩa, ngữ dụng và văn hoá; không cần chỉnh sửa.',
-    activeClass: 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-200',
-    idleClass: 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
+  const btn = document.getElementById('google-login-btn');
+  const btnText = document.getElementById('google-login-btn-text');
+  if (btn) btn.disabled = false;
+  if (btnText) btnText.textContent = 'Đăng nhập bằng Google';
+
+  const errBox = document.getElementById('login-error');
+  if (errBox) {
+    if (errorMessage) {
+      errBox.textContent = errorMessage;
+      errBox.classList.remove('hidden');
+    } else {
+      errBox.classList.add('hidden');
+    }
   }
-];
-
-// ============================================================================
-// 2. KHỞI TẠO FIREBASE & TRẠNG THÁI DÙNG CHUNG
-// ============================================================================
-let app = null;
-let auth = null;
-let db = null;
-let fbUser = null;
-let isCloudConnected = false;
-let activeUnsubscribers = [];
-let currentPageKey = 'login';
-let currentRenderCallback = () => {};
-let currentSubmittedModalRole = 't1';
-let currentSubmittedModalAllowSwitch = false;
-
-export function getAuthInstance() { return auth; }
-export function getDb() { return db; }
-export function getFbUser() { return fbUser; }
-export function isCloudReady() { return isCloudConnected && Boolean(db) && Boolean(fbUser); }
-
-export function getAccountsCol() {
-  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_accounts');
-}
-export function getAccountDoc(id) {
-  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_accounts', id);
-}
-export function getItemsCol() {
-  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_items');
-}
-export function getItemDoc(itemId) {
-  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_items', itemId);
-}
-export function getExpertsDoc() {
-  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_meta', 'experts');
-}
-export function getSubmissionsDoc() {
-  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_meta', 'submissions');
-}
-export function getSubmissionHistoryCol() {
-  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_submission_history');
-}
-export function getSubmissionHistoryDoc(versionId) {
-  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_submission_history', versionId);
 }
 
-export function createEmptyItemsMap() {
-  const map = {};
-  DEFAULT_SOURCE_ITEMS.forEach((item, idx) => {
-    map[item.id] = {
-      id: item.id,
-      order: idx,
-      group: item.group,
-      groupLabel: item.groupLabel,
-      source: item.source,
-      t1: '', t1Note: '',
-      t2: '', t2Note: '',
-      t12: '', t12Note: '',
-      bt1: '', bt1Note: '',
-      bt2: '', bt2Note: '',
-      expertScores: {},
-      preFinal: '',
-      expertNote: ''
-    };
-  });
-  return map;
+export function showWorkspace() {
+  hideLoadingScreen();
+  const loginEl = document.getElementById('login-screen');
+  if (loginEl) loginEl.classList.add('hidden');
+  const errBox = document.getElementById('login-error');
+  if (errBox) errBox.classList.add('hidden');
+  const workEl = document.getElementById('workspace-wrapper');
+  if (workEl) workEl.classList.remove('hidden');
+  updateHeaderUserBar();
+  triggerRender();
 }
 
-export function createEmptySubmissions() {
-  return {
-    t1: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} },
-    t2: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} },
-    bt1: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} },
-    bt2: { submitted: false, submittedAt: '', submittedBy: '', completedCount: 0, totalCount: DEFAULT_SOURCE_ITEMS.length, snapshot: {} }
-  };
-}
-
-export const state = {
-  currentUser: null,
-  activeTab: 'overview',
-  forwardSubTab: 't1',
-  backSubTab: 'bt1',
-  filterGroup: 'ALL',
-  searchQuery: '',
-  currentItemIndex: 0,
-  accounts: [],
-  experts: {
-    t1: { name: '', degree: '', specialty: '', org: '', date: '' },
-    t2: { name: '', degree: '', specialty: '', org: '', date: '' },
-    t12: { name: '', degree: '', specialty: '', org: '', date: '' },
-    bt1: { name: '', degree: '', specialty: '', org: '', date: '' },
-    bt2: { name: '', degree: '', specialty: '', org: '', date: '' }
-  },
-  submissions: createEmptySubmissions(),
-  submissionHistory: { t1: [], t2: [], bt1: [], bt2: [] },
-  items: createEmptyItemsMap(),
-  itemDrafts: {},
-  expertDrafts: {}
-};
-
-export function triggerRender() {
-  if (typeof currentRenderCallback === 'function') {
-    currentRenderCallback();
+function formatGoogleAuthError(err) {
+  if (!err || !err.code) return 'Đăng nhập bằng Google thất bại. Vui lòng thử lại.';
+  switch (err.code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất.';
+    case 'auth/operation-not-allowed':
+      return 'Phương thức đăng nhập bằng Google chưa được kích hoạt trên hệ thống.';
+    case 'auth/unauthorized-domain':
+      return 'Tên miền hiện tại chưa được cấp phép đăng nhập.';
+    case 'auth/network-request-failed':
+      return 'Lỗi kết nối mạng. Vui lòng kiểm tra Internet và thử lại.';
+    default:
+      return `Đăng nhập bằng Google thất bại (${err.code}).`;
   }
+}
+
+export async function handleGoogleLogin() {
+  const errBox = document.getElementById('login-error');
+  const btn = document.getElementById('google-login-btn');
+  const btnText = document.getElementById('google-login-btn-text');
+
+  if (!auth) {
+    showLoginScreen('Chưa kết nối được hệ thống xác thực.');
+    return;
+  }
+
+  if (errBox) errBox.classList.add('hidden');
+  if (btn) btn.disabled = true;
+  if (btnText) btnText.textContent = 'Đang kết nối Google...';
+
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  try {
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    console.error('Google login error:', err);
+    if (err.code === 'auth/popup-blocked') {
+      try {
+        await signInWithRedirect(auth, provider);
+        return;
+      } catch (redirErr) {
+        console.error('Google redirect login error:', redirErr);
+        showLoginScreen(formatGoogleAuthError(redirErr));
+      }
+    } else {
+      showLoginScreen(formatGoogleAuthError(err));
+    }
+  }
+}
+
+export function isCoordinatorUser() {
+  return Boolean(state.currentUser && normalizeRole(state.currentUser.role) === 'coordinator');
+}
+
+export function getMyTranslatorKey() {
+  if (state.currentUser && state.currentUser.id) return state.currentUser.id;
+  if (fbUser && fbUser.uid) return fbUser.uid;
+  return '';
 }
 
 export function sortAccountsList(list) {
-  const order = ['coordinator', 't1', 't2', 't12', 'bt1', 'bt2', 'expert'];
   return [...list].sort((a, b) => {
-    const ia = order.indexOf(a.role);
-    const ib = order.indexOf(b.role);
-    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    const ra = normalizeRole(a.role) === 'coordinator' ? 0 : 1;
+    const rb = normalizeRole(b.role) === 'coordinator' ? 0 : 1;
+    if (ra !== rb) return ra - rb;
+    return String(a.name || a.email || '').localeCompare(String(b.name || b.email || ''), 'vi');
   });
 }
 
 // ============================================================================
-// 3. XÁC THỰC, PHÂN LUỒNG TRANG & LẮNG NGHE FIRESTORE THỜI GIAN THỰC
+// 3. XÁC THỰC, PHÂN LUỒNG TRANG & LẮNG NGHE DỮ LIỆU THỜI GIAN THỰC
 // ============================================================================
 export function hideLoadingScreen() {
   const loader = document.getElementById('loading-screen');
@@ -283,8 +234,7 @@ export function updateHeaderUserBar() {
 
   const backCoordLink = document.getElementById('back-to-coordinator-link');
   if (backCoordLink) {
-    const isCoord = state.currentUser.role === 'coordinator' || state.currentUser.role === 't12';
-    backCoordLink.classList.toggle('hidden', !isCoord);
+    backCoordLink.classList.toggle('hidden', !isCoordinatorUser());
   }
 }
 
@@ -312,7 +262,7 @@ function showLoadErrorOnSubpage(message) {
 }
 
 export function initPageAuth(pageKey, renderCallback) {
-  currentPageKey = pageKey || 'login';
+  currentPageKey = pageKey || 'forward';
   currentRenderCallback = typeof renderCallback === 'function' ? renderCallback : () => {};
 
   if (!firebaseConfig || !firebaseConfig.apiKey) {
@@ -329,11 +279,15 @@ export function initPageAuth(pageKey, renderCallback) {
     db = getFirestore(app);
     isCloudConnected = true;
 
+    getRedirectResult(auth).catch((err) => {
+      console.error('Google redirect result error:', err);
+      showLoginScreen(formatGoogleAuthError(err));
+    });
+
     let resolvedFirstAuth = false;
     const fallbackTimer = setTimeout(() => {
       if (!resolvedFirstAuth) {
-        if (currentPageKey === 'login') showLoginScreen();
-        else showLoadErrorOnSubpage('Kết nối hệ thống bị quá thời gian. Vui lòng kiểm tra mạng và thử lại.');
+        showLoginScreen('Kết nối hệ thống bị quá thời gian. Vui lòng thử đăng nhập lại.');
       }
     }, 5000);
 
@@ -341,14 +295,12 @@ export function initPageAuth(pageKey, renderCallback) {
       resolvedFirstAuth = true;
       clearTimeout(fallbackTimer);
 
-      // Chặn đăng nhập ẩn danh
       if (user && user.isAnonymous) {
         try { await signOut(auth); } catch (_) {}
         fbUser = null;
         state.currentUser = null;
         stopRealtimeListeners();
-        if (currentPageKey === 'login') showLoginScreen();
-        else window.location.href = './index.html';
+        showLoginScreen();
         return;
       }
 
@@ -356,8 +308,7 @@ export function initPageAuth(pageKey, renderCallback) {
         fbUser = null;
         state.currentUser = null;
         stopRealtimeListeners();
-        if (currentPageKey === 'login') showLoginScreen();
-        else window.location.href = './index.html';
+        showLoginScreen();
         return;
       }
 
@@ -366,23 +317,13 @@ export function initPageAuth(pageKey, renderCallback) {
         await resolveUserProfileAndRoute(user);
       } catch (err) {
         console.error('Lỗi tải hồ sơ người dùng:', err);
-        if (currentPageKey === 'login') {
-          showLoginScreen();
-          const errBox = document.getElementById('login-error');
-          if (errBox) {
-            errBox.textContent = 'Không thể đọc dữ liệu phân quyền từ hệ thống. Vui lòng kiểm tra kết nối và thử lại.';
-            errBox.classList.remove('hidden');
-          }
-        } else {
-          showLoadErrorOnSubpage('Không thể đọc dữ liệu phân quyền từ hệ thống. Vui lòng kiểm tra kết nối hoặc thử lại.');
-        }
+        showLoginScreen('Không thể đọc dữ liệu phân quyền từ hệ thống. Vui lòng kiểm tra kết nối và thử lại.');
       }
     });
   } catch (err) {
     console.error('Lỗi khởi tạo hệ thống:', err);
     isCloudConnected = false;
-    if (currentPageKey === 'login') showLoginScreen();
-    else showLoadErrorOnSubpage('Lỗi khởi tạo hệ thống.');
+    showLoginScreen('Lỗi khởi tạo hệ thống.');
   }
 }
 
@@ -401,7 +342,6 @@ async function resolveUserProfileAndRoute(user) {
     a => a.id === user.uid || (a.email && a.email.trim().toLowerCase() === emailLower)
   );
 
-  // Ghi nhận UID Google xác thực vào hồ sơ tài khoản (nếu chưa có)
   if (matched && !matched.authUid) {
     matched = { ...matched, authUid: user.uid };
     try {
@@ -409,8 +349,8 @@ async function resolveUserProfileAndRoute(user) {
     } catch (_) {}
   }
 
-  // Tài khoản đầu tiên đăng nhập khi hệ thống chưa có tài khoản nào sẽ là Điều phối viên
-  if (!matched && allAccounts.length === 0) {
+  // Tài khoản đầu tiên đăng nhập vào trang Điều phối viên khi hệ thống chưa có tài khoản nào
+  if (!matched && allAccounts.length === 0 && currentPageKey === 'coordinator') {
     matched = {
       id: user.uid,
       authUid: user.uid,
@@ -427,36 +367,20 @@ async function resolveUserProfileAndRoute(user) {
 
   if (!matched) {
     await signOut(auth);
-    if (currentPageKey === 'login') {
-      showLoginScreen();
-      const errBox = document.getElementById('login-error');
-      if (errBox) {
-        errBox.textContent = 'Tài khoản của bạn chưa được Điều phối viên cấp quyền vai trò trong hệ thống.';
-        errBox.classList.remove('hidden');
-      }
-    } else {
-      window.location.href = './index.html';
-    }
+    fbUser = null;
+    state.currentUser = null;
+    showLoginScreen('Tài khoản của bạn chưa được Điều phối viên cấp quyền trong hệ thống.');
     return;
   }
 
-  const userRole = matched.role;
-  const targetPageUrl = ROLE_PAGES[userRole] || './index.html';
+  const normalizedRole = normalizeRole(matched.role);
 
-  if (currentPageKey === 'login') {
-    window.location.href = targetPageUrl;
-    return;
-  }
-
-  const isCoordinator = userRole === 'coordinator' || userRole === 't12';
-  const hasPageAccess =
-    isCoordinator ||
-    currentPageKey === userRole ||
-    (currentPageKey === 'forward' && (userRole === 't1' || userRole === 't2')) ||
-    (currentPageKey === 'back' && (userRole === 'bt1' || userRole === 'bt2')) ||
-    (currentPageKey === 'expert' && userRole === 'expert');
-  if (!hasPageAccess) {
-    window.location.href = targetPageUrl;
+  // Trang Điều phối viên chỉ cho phép tài khoản có vai trò Điều phối viên
+  if (currentPageKey === 'coordinator' && normalizedRole !== 'coordinator') {
+    await signOut(auth);
+    fbUser = null;
+    state.currentUser = null;
+    showLoginScreen('Tài khoản này không có quyền truy cập trang Điều phối viên.');
     return;
   }
 
@@ -474,6 +398,11 @@ function startRealtimeListeners() {
   stopRealtimeListeners();
   if (!db || !fbUser) return;
 
+  const isCoord = isCoordinatorUser();
+  const myKey = getMyTranslatorKey();
+  const myEmail = ((fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '').trim().toLowerCase();
+
+  // 1. Lắng nghe danh sách tài khoản
   const unsubAccounts = onSnapshot(
     getAccountsCol(),
     (snap) => {
@@ -486,14 +415,13 @@ function startRealtimeListeners() {
         );
         if (updatedMe) state.currentUser = updatedMe;
         updateHeaderUserBar();
-        if (currentPageKey === 'coordinator' && (state.activeTab === 'accounts' || state.activeTab === 'overview')) {
-          smartRefreshUI();
-        }
+        if (currentPageKey === 'coordinator') smartRefreshUI();
       }
     },
     (err) => console.error('Accounts snapshot error:', err)
   );
 
+  // 2. Lắng nghe danh sách mục gốc
   const unsubItems = onSnapshot(
     getItemsCol(),
     (snap) => {
@@ -501,11 +429,7 @@ function startRealtimeListeners() {
         const id = d.id;
         const incoming = d.data();
         if (state.items[id]) {
-          state.items[id] = {
-            ...state.items[id],
-            ...incoming,
-            expertScores: { ...(state.items[id].expertScores || {}), ...(incoming.expertScores || {}) }
-          };
+          state.items[id] = { ...state.items[id], ...incoming };
         } else {
           state.items[id] = {
             id,
@@ -513,14 +437,6 @@ function startRealtimeListeners() {
             group: incoming.group || 'CUSTOM',
             groupLabel: incoming.groupLabel || 'Mục bổ sung',
             source: incoming.source || '',
-            t1: '', t1Note: '',
-            t2: '', t2Note: '',
-            t12: '', t12Note: '',
-            bt1: '', bt1Note: '',
-            bt2: '', bt2Note: '',
-            expertScores: {},
-            preFinal: '',
-            expertNote: '',
             ...incoming
           };
         }
@@ -530,62 +446,62 @@ function startRealtimeListeners() {
     (err) => console.error('Items snapshot error:', err)
   );
 
-  const unsubExperts = onSnapshot(
-    getExpertsDoc(),
-    (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        Object.keys(data).forEach(k => {
-          if (k === 'chair') return;
-          if (data[k] && typeof data[k] === 'object') {
-            state.experts[k] = { ...(state.experts[k] || {}), ...data[k] };
-          }
+  // 3. Lắng nghe bản nháp dịch xuôi (làm mù: người dịch chỉ lắng nghe đúng bản nháp của mình)
+  let unsubDrafts;
+  if (isCoord) {
+    unsubDrafts = onSnapshot(
+      getForwardDraftsCol(),
+      (snap) => {
+        const map = {};
+        snap.forEach(d => {
+          map[d.id] = { id: d.id, ...d.data() };
         });
-        if (state.currentUser && currentPageKey === 'coordinator' && state.activeTab === 'overview') {
-          smartRefreshUI();
-        }
-      }
-    },
-    (err) => console.error('Experts snapshot error:', err)
-  );
+        state.forwardDraftsByUser = map;
+        if (state.currentUser) smartRefreshUI();
+      },
+      (err) => console.error('Forward drafts snapshot error:', err)
+    );
+  } else {
+    unsubDrafts = onSnapshot(
+      getForwardDraftDoc(myKey),
+      (snap) => {
+        state.forwardDraftsByUser[myKey] = snap.exists()
+          ? { id: snap.id, ...snap.data() }
+          : { id: myKey, items: {} };
+        if (state.currentUser) smartRefreshUI();
+      },
+      (err) => console.error('My forward draft snapshot error:', err)
+    );
+  }
 
-  const unsubSubmissions = onSnapshot(
-    getSubmissionsDoc(),
-    (snap) => {
-      const base = createEmptySubmissions();
-      if (snap.exists()) {
-        const data = snap.data();
-        ['t1', 't2', 'bt1', 'bt2'].forEach(k => {
-          if (data[k]) base[k] = { ...base[k], ...data[k] };
-        });
-      }
-      state.submissions = base;
-      if (state.currentUser) smartRefreshUI();
-    },
-    (err) => console.error('Submissions snapshot error:', err)
-  );
-
-  // Lắng nghe toàn bộ lịch sử các bản dịch đã gửi (lưu vĩnh viễn, sắp xếp từ mới tới cũ)
+  // 4. Lắng nghe lịch sử các bản dịch xuôi đã gửi (lưu vĩnh viễn, sắp xếp mới tới cũ)
   const unsubSubmissionHistory = onSnapshot(
     getSubmissionHistoryCol(),
     (snap) => {
-      const grouped = { t1: [], t2: [], bt1: [], bt2: [] };
+      const list = [];
       snap.forEach(d => {
         const rec = { id: d.id, ...d.data() };
-        if (rec.roleKey && grouped[rec.roleKey]) {
-          grouped[rec.roleKey].push(rec);
+        const isForwardRec = !rec.roleKey || rec.roleKey === 'forward' || rec.roleKey === 't1' || rec.roleKey === 't2';
+        if (!isForwardRec) return;
+
+        if (!isCoord) {
+          const recEmail = String(rec.submittedByEmail || '').trim().toLowerCase();
+          const isMine =
+            (rec.translatorKey && rec.translatorKey === myKey) ||
+            (rec.submittedByUid && fbUser && rec.submittedByUid === fbUser.uid) ||
+            (recEmail && recEmail === myEmail);
+          if (!isMine) return;
         }
+        list.push(rec);
       });
-      ['t1', 't2', 'bt1', 'bt2'].forEach(k => {
-        grouped[k].sort((a, b) => getTimestampMs(b.serverTimestamp || b.submittedAt) - getTimestampMs(a.serverTimestamp || a.submittedAt));
-      });
-      state.submissionHistory = grouped;
+      list.sort((a, b) => getTimestampMs(b.serverTimestamp || b.submittedAt) - getTimestampMs(a.serverTimestamp || a.submittedAt));
+      state.forwardSubmissions = list;
       if (state.currentUser) smartRefreshUI();
     },
     (err) => console.error('Submission history snapshot error:', err)
   );
 
-  activeUnsubscribers = [unsubAccounts, unsubItems, unsubExperts, unsubSubmissions, unsubSubmissionHistory];
+  activeUnsubscribers = [unsubAccounts, unsubItems, unsubDrafts, unsubSubmissionHistory];
 }
 
 function smartRefreshUI() {
@@ -595,12 +511,13 @@ function smartRefreshUI() {
     triggerRender();
     return;
   }
-  document.querySelectorAll('[data-bind-item]').forEach(el => {
+  const myKey = getMyTranslatorKey();
+  document.querySelectorAll('[data-bind-forward]').forEach(el => {
     if (el === activeEl) return;
-    const [itemId, field] = el.getAttribute('data-bind-item').split(':');
-    if (state.items[itemId] && !(state.itemDrafts[itemId] && field in state.itemDrafts[itemId])) {
-      const serverVal = state.items[itemId][field] || '';
-      if (el.value !== serverVal) el.value = serverVal;
+    const [itemId, prop] = el.getAttribute('data-bind-forward').split(':');
+    if (!(state.itemDrafts[itemId] && prop in state.itemDrafts[itemId])) {
+      const savedVal = getSavedForwardEntry(myKey, itemId)[prop] || '';
+      if (el.value !== savedVal) el.value = savedVal;
     }
   });
 }
@@ -609,17 +526,17 @@ export async function handleLogout() {
   stopRealtimeListeners();
   state.currentUser = null;
   state.itemDrafts = {};
-  state.expertDrafts = {};
   try {
     if (auth) await signOut(auth);
   } catch (err) {
     console.error('Sign out error:', err);
   }
-  window.location.href = './index.html';
+  showLoginScreen();
+  showToast('Đã đăng xuất khỏi tài khoản.', 'info');
 }
 
 // ============================================================================
-// 4. TIỆN ÍCH DỮ LIỆU, NHÁP, LƯU & GỬI BẢN DỊCH
+// 4. TIỆN ÍCH DỮ LIỆU DỊCH XUÔI, LƯU NHÁP & GỬI BẢN DỊCH
 // ============================================================================
 export function getOrderedItemIds() {
   return Object.values(state.items)
@@ -635,33 +552,6 @@ export function getItemOrdinal(itemId) {
 
 export function stripLeadingNumber(text) {
   return String(text || '').replace(/^\s*\d+\.\s*/, '');
-}
-
-export function getRoleSubmissionHistory(roleKey) {
-  const list = Array.isArray(state.submissionHistory[roleKey]) ? [...state.submissionHistory[roleKey]] : [];
-  const latest = state.submissions[roleKey];
-  if (latest && latest.submitted && (latest.serverTimestamp || latest.submittedAt)) {
-    const exists = list.some(item => item.id === latest.id || (latest.submittedAt && item.submittedAt === latest.submittedAt));
-    if (!exists) {
-      list.push({ id: latest.id || `legacy_${roleKey}`, roleKey, ...latest });
-    }
-  }
-  list.sort((a, b) => getTimestampMs(b.serverTimestamp || b.submittedAt) - getTimestampMs(a.serverTimestamp || a.submittedAt));
-  return list;
-}
-
-export function getSubmittedItemData(roleKey, itemId) {
-  const history = getRoleSubmissionHistory(roleKey);
-  if (history.length > 0 && history[0].snapshot) {
-    return history[0].snapshot[itemId] || { text: '', note: '' };
-  }
-  const sub = state.submissions[roleKey];
-  if (!sub || !sub.submitted || !sub.snapshot) return null;
-  return sub.snapshot[itemId] || { text: '', note: '' };
-}
-
-export function isRoleSubmitted(roleKey) {
-  return getRoleSubmissionHistory(roleKey).length > 0;
 }
 
 function getTimestampMs(val) {
@@ -693,50 +583,70 @@ export function formatSavedTime(val) {
   }
 }
 
-export function getFieldSavedTime(item, field) {
-  if (!item) return '';
-  return formatSavedTime(item[`${field}UpdatedAt`] || '');
-}
-
-export function calcProgress() {
-  const ids = getOrderedItemIds();
-  const total = ids.length || 1;
-  const count = (field) => ids.filter(id => (state.items[id][field] || '').trim().length > 0).length;
-  return {
-    total: ids.length,
-    t1: Math.round((count('t1') / total) * 100),
-    t2: Math.round((count('t2') / total) * 100),
-    t12: Math.round((count('t12') / total) * 100),
-    bt1: Math.round((count('bt1') / total) * 100),
-    bt2: Math.round((count('bt2') / total) * 100),
-    preFinal: Math.round((count('preFinal') / total) * 100),
-    counts: {
-      t1: count('t1'), t2: count('t2'), t12: count('t12'),
-      bt1: count('bt1'), bt2: count('bt2'), preFinal: count('preFinal')
-    }
-  };
-}
-
-export function getItemFieldValue(id, field) {
-  if (state.itemDrafts[id] && field in state.itemDrafts[id]) {
-    return state.itemDrafts[id][field];
+export function getSavedForwardEntry(translatorKey, itemId) {
+  const docData = state.forwardDraftsByUser[translatorKey];
+  if (docData && docData.items && docData.items[itemId]) {
+    return docData.items[itemId];
   }
-  return (state.items[id] && state.items[id][field]) || '';
+  return { text: '', note: '', updatedAt: '' };
+}
+
+export function getForwardFieldValue(itemId, prop) {
+  if (state.itemDrafts[itemId] && prop in state.itemDrafts[itemId]) {
+    return state.itemDrafts[itemId][prop];
+  }
+  const myKey = getMyTranslatorKey();
+  return getSavedForwardEntry(myKey, itemId)[prop] || '';
+}
+
+export function getForwardItemSavedTime(itemId) {
+  const myKey = getMyTranslatorKey();
+  const entry = getSavedForwardEntry(myKey, itemId);
+  return formatSavedTime(entry.updatedAt || '');
+}
+
+export function calcForwardProgress(translatorKey = getMyTranslatorKey()) {
+  const ids = getOrderedItemIds();
+  const total = ids.length;
+  const completed = ids.filter(id => (getSavedForwardEntry(translatorKey, id).text || '').trim().length > 0).length;
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+  return { total, completed, percent };
+}
+
+export function getForwardSubmissionsForUser(translatorKey, email = '') {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  return state.forwardSubmissions.filter(sub => {
+    const subEmail = String(sub.submittedByEmail || '').trim().toLowerCase();
+    return (
+      (translatorKey && sub.translatorKey === translatorKey) ||
+      (cleanEmail && subEmail === cleanEmail)
+    );
+  });
+}
+
+export function getMyForwardSubmissions() {
+  const myKey = getMyTranslatorKey();
+  const myEmail = ((fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '').trim().toLowerCase();
+  return getForwardSubmissionsForUser(myKey, myEmail);
 }
 
 export function hasItemDraft(id) {
   return Boolean(state.itemDrafts[id] && Object.keys(state.itemDrafts[id]).length > 0);
 }
 
-export function updateItemField(id, field, value) {
+export function updateForwardField(id, prop, value) {
   if (!state.items[id]) return;
+  const myKey = getMyTranslatorKey();
+  const savedVal = getSavedForwardEntry(myKey, id)[prop] || '';
+
   if (!state.itemDrafts[id]) state.itemDrafts[id] = {};
-  if ((state.items[id][field] || '') === value) {
-    delete state.itemDrafts[id][field];
+  if (savedVal === value) {
+    delete state.itemDrafts[id][prop];
     if (Object.keys(state.itemDrafts[id]).length === 0) delete state.itemDrafts[id];
   } else {
-    state.itemDrafts[id][field] = value;
+    state.itemDrafts[id][prop] = value;
   }
+
   const bar = document.getElementById(`save-bar-${id}`);
   if (!bar) return;
   const dirty = hasItemDraft(id);
@@ -755,14 +665,8 @@ export function confirmSaveItemDraft(id, afterSave = null) {
     showToast('Chưa kết nối máy chủ dữ liệu.', 'error');
     return;
   }
-  const fieldLabels = {
-    t1: 'Bản dịch T1', t1Note: 'Ghi chú',
-    t2: 'Bản dịch T2', t2Note: 'Ghi chú',
-    t12: 'Bản tổng hợp T-12', t12Note: 'Ghi chú',
-    bt1: 'Bản dịch ngược BT1', bt1Note: 'Ghi chú',
-    bt2: 'Bản dịch ngược BT2', bt2Note: 'Ghi chú',
-    preFinal: 'Bản Tiền chính thức', expertNote: 'Ghi chú'
-  };
+
+  const fieldLabels = { text: 'Bản dịch Tiếng Việt', note: 'Ghi chú' };
   const draftEntries = Object.entries(state.itemDrafts[id] || {});
   const changesText = draftEntries.length === 1
     ? (String(draftEntries[0][1] || '').trim() || '(Trống)')
@@ -774,40 +678,54 @@ export function confirmSaveItemDraft(id, afterSave = null) {
     'Xác nhận lưu thay đổi',
     `Bạn có chắc chắn muốn lưu "${changesText}"?`,
     async () => {
-      const patch = { ...state.itemDrafts[id] };
+      const myKey = getMyTranslatorKey();
       const nowIso = new Date().toISOString();
-      ['t1', 't2', 't12', 'bt1', 'bt2', 'preFinal'].forEach(f => {
-        if (f in patch || `${f}Note` in patch) patch[`${f}UpdatedAt`] = nowIso;
-      });
-      if ('expertNote' in patch) patch.preFinalUpdatedAt = nowIso;
+      const prevEntry = getSavedForwardEntry(myKey, id);
+      const nextEntry = {
+        text: 'text' in state.itemDrafts[id] ? state.itemDrafts[id].text : (prevEntry.text || ''),
+        note: 'note' in state.itemDrafts[id] ? state.itemDrafts[id].note : (prevEntry.note || ''),
+        updatedAt: nowIso
+      };
+
+      const payload = {
+        translatorId: myKey,
+        translatorName: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || '',
+        translatorEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
+        updatedAt: nowIso,
+        items: {
+          [id]: nextEntry
+        }
+      };
 
       try {
-        await setDoc(getItemDoc(id), patch, { merge: true });
-        Object.assign(state.items[id], patch);
+        await setDoc(getForwardDraftDoc(myKey), payload, { merge: true });
+        if (!state.forwardDraftsByUser[myKey]) state.forwardDraftsByUser[myKey] = { id: myKey, items: {} };
+        if (!state.forwardDraftsByUser[myKey].items) state.forwardDraftsByUser[myKey].items = {};
+        state.forwardDraftsByUser[myKey].items[id] = nextEntry;
         delete state.itemDrafts[id];
         showToast('Đã lưu thay đổi thành công.', 'success');
         if (typeof afterSave === 'function') afterSave();
         else triggerRender();
       } catch (err) {
-        console.error('Error saving item draft:', err);
+        console.error('Error saving forward draft:', err);
         showToast('Lỗi lưu dữ liệu lên hệ thống.', 'error');
       }
     }
   );
 }
 
-export function confirmSubmitTranslation(roleKey) {
+export function confirmSubmitForwardTranslation() {
   if (!isCloudReady()) {
     showToast('Chưa kết nối máy chủ dữ liệu.', 'error');
     return;
   }
-  const noteKey = `${roleKey}Note`;
+
   const orderedIds = getOrderedItemIds();
   const totalCount = orderedIds.length;
   let completedCount = 0;
 
   orderedIds.forEach(id => {
-    const val = (getItemFieldValue(id, roleKey) || '').trim();
+    const val = (getForwardFieldValue(id, 'text') || '').trim();
     if (val.length > 0) completedCount += 1;
   });
 
@@ -820,50 +738,49 @@ export function confirmSubmitTranslation(roleKey) {
     return;
   }
 
-  const labelMap = {
-    t1: 'Dịch xuôi T1',
-    t2: 'Dịch xuôi T2',
-    bt1: 'Dịch ngược BT1',
-    bt2: 'Dịch ngược BT2'
-  };
-
   openConfirmDialog(
-    `Xác nhận gửi bản ${labelMap[roleKey] || roleKey.toUpperCase()}`,
-    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch ${roleKey.toUpperCase()} (${completedCount}/${totalCount} mục đã hoàn thành) cho Điều phối viên?`,
+    'Xác nhận gửi bản dịch xuôi',
+    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch xuôi (${completedCount}/${totalCount} mục đã hoàn thành) cho Điều phối viên?`,
     async () => {
       try {
+        const myKey = getMyTranslatorKey();
         const nowIso = new Date().toISOString();
         const snapshot = {};
+        const draftItemsPatch = {};
 
         for (const id of orderedIds) {
-          const textVal = getItemFieldValue(id, roleKey) || '';
-          const noteVal = getItemFieldValue(id, noteKey) || '';
+          const textVal = getForwardFieldValue(id, 'text') || '';
+          const noteVal = getForwardFieldValue(id, 'note') || '';
 
-          if (state.itemDrafts[id] && (roleKey in state.itemDrafts[id] || noteKey in state.itemDrafts[id])) {
-            const patch = {
-              [roleKey]: textVal,
-              [noteKey]: noteVal,
-              [`${roleKey}UpdatedAt`]: nowIso
-            };
-            await setDoc(getItemDoc(id), patch, { merge: true });
-            Object.assign(state.items[id], patch);
-            delete state.itemDrafts[id][roleKey];
-            delete state.itemDrafts[id][noteKey];
-            if (Object.keys(state.itemDrafts[id]).length === 0) {
-              delete state.itemDrafts[id];
-            }
+          if (state.itemDrafts[id]) {
+            draftItemsPatch[id] = { text: textVal, note: noteVal, updatedAt: nowIso };
+            delete state.itemDrafts[id];
           }
-
           snapshot[id] = { text: textVal, note: noteVal };
         }
 
-        const versionId = `${roleKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        if (Object.keys(draftItemsPatch).length > 0) {
+          await setDoc(getForwardDraftDoc(myKey), {
+            translatorId: myKey,
+            translatorName: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || '',
+            translatorEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
+            updatedAt: nowIso,
+            items: draftItemsPatch
+          }, { merge: true });
+
+          if (!state.forwardDraftsByUser[myKey]) state.forwardDraftsByUser[myKey] = { id: myKey, items: {} };
+          if (!state.forwardDraftsByUser[myKey].items) state.forwardDraftsByUser[myKey].items = {};
+          Object.assign(state.forwardDraftsByUser[myKey].items, draftItemsPatch);
+        }
+
+        const versionId = `forward_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         const baseRecord = {
           id: versionId,
-          roleKey,
+          roleKey: 'forward',
+          translatorKey: myKey,
           submitted: true,
           submittedAt: nowIso,
-          submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || roleKey.toUpperCase(),
+          submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || 'Người dịch xuôi',
           submittedByEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
           submittedByUid: (fbUser && fbUser.uid) || '',
           completedCount,
@@ -871,25 +788,20 @@ export function confirmSubmitTranslation(roleKey) {
           snapshot
         };
 
-        const firestoreRecord = {
+        await setDoc(getSubmissionHistoryDoc(versionId), {
           ...baseRecord,
           serverTimestamp: serverTimestamp()
-        };
+        });
 
-        await setDoc(getSubmissionHistoryDoc(versionId), firestoreRecord);
-        await setDoc(getSubmissionsDoc(), { [roleKey]: firestoreRecord }, { merge: true });
-
-        state.submissions[roleKey] = baseRecord;
-        if (!Array.isArray(state.submissionHistory[roleKey])) state.submissionHistory[roleKey] = [];
-        state.submissionHistory[roleKey] = [
+        state.forwardSubmissions = [
           baseRecord,
-          ...state.submissionHistory[roleKey].filter(x => x.id !== versionId)
+          ...state.forwardSubmissions.filter(x => x.id !== versionId)
         ];
 
         triggerRender();
-        showToast(`Đã gửi toàn bộ bản dịch ${roleKey.toUpperCase()} cho Điều phối viên thành công!`, 'success');
+        showToast('Đã gửi toàn bộ bản dịch xuôi cho Điều phối viên thành công!', 'success');
       } catch (err) {
-        console.error('Submit translation error:', err);
+        console.error('Submit forward translation error:', err);
         showToast('Lỗi khi gửi bản dịch lên hệ thống.', 'error');
       }
     }
@@ -952,9 +864,8 @@ async function exportRowsToExcelFile(filenameBase, sheetName, metaRows, headerRo
   }
 }
 
-export async function downloadSubmittedTranslationExcel(roleKey, versionId) {
-  const history = getRoleSubmissionHistory(roleKey);
-  const sub = history.find(x => x.id === versionId) || history[0];
+export async function downloadSubmittedTranslationExcel(versionId) {
+  const sub = state.forwardSubmissions.find(x => x.id === versionId);
   if (!sub) {
     showToast('Không tìm thấy bản dịch đã gửi để tải xuống.', 'error');
     return;
@@ -968,18 +879,9 @@ export async function downloadSubmittedTranslationExcel(roleKey, versionId) {
     return;
   }
 
-  const roleNames = {
-    t1: 'Dịch xuôi T1',
-    t2: 'Dịch xuôi T2',
-    bt1: 'Dịch ngược BT1',
-    bt2: 'Dịch ngược BT2'
-  };
-  const roleLabel = roleNames[roleKey] || roleKey.toUpperCase();
-  const isBack = roleKey === 'bt1' || roleKey === 'bt2';
   const sentTime = formatSavedTime(sub.serverTimestamp || sub.submittedAt) || '—';
-
   const metaRows = [
-    ['BẢN DỊCH ĐÃ GỬI BACK-PAQ-10', roleLabel],
+    ['BẢN DỊCH XUÔI ĐÃ GỬI BACK-PAQ-10', ''],
     ['Người gửi', `${sub.submittedBy || '—'}${sub.submittedByEmail ? ` (${sub.submittedByEmail})` : ''}`],
     ['Thời gian gửi', sentTime],
     ['Tiến độ hoàn thành', `${completedCount}/${totalCount} mục`]
@@ -987,32 +889,33 @@ export async function downloadSubmittedTranslationExcel(roleKey, versionId) {
 
   const headerRow = [
     'STT',
-    isBack ? 'Bản Tiếng Việt T-12' : 'Bản gốc Tiếng Anh',
-    isBack ? `Bản dịch ngược ${roleKey.toUpperCase()}` : `Bản dịch ${roleKey.toUpperCase()}`,
+    'Bản gốc Tiếng Anh',
+    'Bản dịch Tiếng Việt',
     'Ghi chú'
   ];
 
   const dataRows = orderedIds.map((id, idx) => {
     const item = state.items[id] || {};
     const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
-    const refText = isBack
-      ? stripLeadingNumber(item.t12 || '')
-      : stripLeadingNumber(item.source || '');
-    const transText = stripLeadingNumber(snapItem.text || '');
-    const noteText = snapItem.note || '';
-    return [idx + 1, refText, transText, noteText];
+    return [
+      idx + 1,
+      stripLeadingNumber(item.source || ''),
+      stripLeadingNumber(snapItem.text || ''),
+      snapItem.note || ''
+    ];
   });
 
+  const safeName = String(sub.submittedBy || 'DichXuoi').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 28);
   const dateStamp = (sub.submittedAt || new Date().toISOString()).slice(0, 10);
-  const filenameBase = `BanDichDaGui_${roleKey.toUpperCase()}_${dateStamp}`;
-  await exportRowsToExcelFile(filenameBase, `DaGui_${roleKey.toUpperCase()}`, metaRows, headerRow, dataRows);
+  const filenameBase = `BanDichXuoi_${safeName}_${dateStamp}`;
+  await exportRowsToExcelFile(filenameBase, 'BanDichXuoi', metaRows, headerRow, dataRows);
 }
 
 // ============================================================================
-// 5. THÀNH PHẦN GIAO DIỆN DÙNG CHUNG (STEPPER 2 TẦNG, BỘ LỌC, MODAL)
+// 5. THÀNH PHẦN GIAO DIỆN DÙNG CHUNG
 // ============================================================================
-export function renderSubmissionBadge(roleKey) {
-  const history = getRoleSubmissionHistory(roleKey);
+export function renderSubmissionBadge() {
+  const history = getMyForwardSubmissions();
   if (history.length > 0) {
     const latestTime = formatSavedTime(history[0].serverTimestamp || history[0].submittedAt);
     return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Đã gửi ${history.length} bản (mới nhất: ${latestTime})</span>`;
@@ -1046,18 +949,18 @@ export function clampItemIndex(total) {
   return state.currentItemIndex;
 }
 
-export function renderItemStepperBar(filteredIds, currentIdx, targetField) {
+export function renderItemStepperBar(filteredIds, currentIdx) {
   const total = filteredIds.length;
   const totalAll = getOrderedItemIds().length;
   const currentId = filteredIds[currentIdx];
   const currentItemNo = getItemOrdinal(currentId);
+  const myKey = getMyTranslatorKey();
   const statusLabel = state.filterGroup === 'UNFINISHED'
     ? `Đang xem <span class="text-sky-600">Mục ${currentItemNo}</span> <span class="text-xs font-medium text-slate-500">(${currentIdx + 1}/${total} mục chưa hoàn thành)</span>`
     : `Đang xem <span class="text-sky-600">Mục ${currentItemNo}</span> / ${totalAll}`;
 
   return `
     <div class="bg-white rounded-2xl p-3.5 border border-sky-100 shadow-sm space-y-3">
-      <!-- Tầng 1: Thứ tự các mục (giữ đúng số thứ tự gốc khi áp bộ lọc) -->
       <div class="space-y-2">
         <div class="text-sm font-bold text-sky-950">
           ${statusLabel}
@@ -1066,7 +969,7 @@ export function renderItemStepperBar(filteredIds, currentIdx, targetField) {
           ${filteredIds.map((id, idx) => {
             const itemNo = getItemOrdinal(id);
             const isCurrent = idx === currentIdx;
-            const isDone = (state.items[id]?.[targetField] || '').trim().length > 0;
+            const isDone = (getSavedForwardEntry(myKey, id).text || '').trim().length > 0;
             const cls = isCurrent
               ? 'bg-sky-500 text-white border-sky-600 ring-2 ring-sky-200'
               : (isDone
@@ -1081,7 +984,6 @@ export function renderItemStepperBar(filteredIds, currentIdx, targetField) {
         </div>
       </div>
 
-      <!-- Tầng 2: Nút Mục trước (trái) và Mục sau (phải) -->
       <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-sky-100">
         <button onclick="prevItem('${currentId}')" ${currentIdx === 0 ? 'disabled' : ''} class="px-4 py-1.5 text-sm font-semibold rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-40 disabled:cursor-not-allowed text-sky-900 transition">
           ← Mục trước
@@ -1094,10 +996,11 @@ export function renderItemStepperBar(filteredIds, currentIdx, targetField) {
   `;
 }
 
-export function renderFilterBar(targetField, { showSearch = true } = {}) {
+export function renderFilterBar({ showSearch = false } = {}) {
   const orderedIds = getOrderedItemIds();
   const totalCount = orderedIds.length;
-  const unfinishedCount = orderedIds.filter(id => !(state.items[id]?.[targetField] || '').trim()).length;
+  const myKey = getMyTranslatorKey();
+  const unfinishedCount = orderedIds.filter(id => !(getSavedForwardEntry(myKey, id).text || '').trim()).length;
   const filters = [
     { key: 'ALL', label: `Tất cả (${totalCount})` },
     { key: 'UNFINISHED', label: `Chưa hoàn thành (${unfinishedCount})` }
@@ -1125,19 +1028,15 @@ export function renderFilterBar(targetField, { showSearch = true } = {}) {
   `;
 }
 
-export function getFilteredItemIds(targetField, isBackBlinded = false) {
+export function getFilteredForwardItemIds() {
   const q = (state.searchQuery || '').trim().toLowerCase();
+  const myKey = getMyTranslatorKey();
   return getOrderedItemIds().filter(id => {
     const item = state.items[id];
-    if (state.filterGroup === 'UNFINISHED' && (item[targetField] || '').trim()) return false;
+    const savedText = getSavedForwardEntry(myKey, id).text || '';
+    if (state.filterGroup === 'UNFINISHED' && savedText.trim()) return false;
     if (!q) return true;
-
-    if (isBackBlinded) {
-      return (item.t12 || '').toLowerCase().includes(q) ||
-             (item[targetField] || '').toLowerCase().includes(q);
-    }
-    return (item.source || '').toLowerCase().includes(q) ||
-           (item[targetField] || '').toLowerCase().includes(q);
+    return (item.source || '').toLowerCase().includes(q) || savedText.toLowerCase().includes(q);
   });
 }
 
@@ -1214,58 +1113,6 @@ export function openConfirmDialog(title, message, onConfirm) {
   openModal('confirm-modal');
 }
 
-export function buildPreFinalHTML() {
-  const getTxt = (id) => {
-    const it = state.items[id];
-    if (!it) return '';
-    return escapeHtml((it.preFinal || it.t12 || it.source).trim());
-  };
-  const sections = [
-    { secId: 'SEC_1', items: [{ id: 'ITEM_1', num: 1 }, { id: 'ITEM_2', num: 2 }] },
-    { secId: 'SEC_2', items: [{ id: 'ITEM_3', num: 3 }, { id: 'ITEM_4', num: 4 }] },
-    { secId: 'SEC_3', items: [{ id: 'ITEM_5', num: 5 }, { id: 'ITEM_6', num: 6 }] },
-    { secId: 'SEC_4', items: [{ id: 'ITEM_7', num: 7 }, { id: 'ITEM_8', num: 8 }, { id: 'ITEM_9', num: 9 }, { id: 'ITEM_10', num: 10 }] }
-  ];
-
-  return `
-    <div class="bg-white p-6 sm:p-8 rounded-xl border border-sky-200 shadow-sm max-w-3xl mx-auto text-slate-900 space-y-5">
-      <div class="border-b-2 border-sky-800 pb-3">
-        <h2 class="text-xl font-bold text-sky-950">${getTxt('TITLE')}</h2>
-        <p class="text-xs text-slate-600 mt-1">${getTxt('INST_1')} • ${getTxt('INST_2')} • ${getTxt('INST_3')}</p>
-      </div>
-      ${sections.map(sec => `
-        <div class="space-y-2">
-          <div class="bg-sky-50 px-3 py-1.5 font-bold text-xs uppercase tracking-wide text-sky-950 rounded">${getTxt(sec.secId)}</div>
-          <table class="w-full border-collapse text-xs">
-            <thead>
-              <tr class="border-b border-slate-300 text-slate-600">
-                <th class="text-left py-2 pr-2 font-medium w-1/2">${getTxt('SCALE_PROMPT')}</th>
-                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_1')}</th>
-                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_2')}</th>
-                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_3')}</th>
-                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_4')}</th>
-                <th class="text-center py-2 px-1 w-[10%]">${getTxt('SCALE_5')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${sec.items.map(itObj => `
-                <tr class="border-b border-slate-200">
-                  <td class="py-2.5 pr-2 font-medium text-slate-800">${itObj.num}. ${stripLeadingNumber(getTxt(itObj.id))}</td>
-                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
-                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
-                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
-                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
-                  <td class="text-center py-2.5"><span class="inline-block w-4 h-4 border border-slate-500 rounded-sm"></span></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-      `).join('')}
-    </div>
-  `;
-}
-
 export function buildOriginalSourceHTML() {
   const getSrc = (id) => {
     const it = state.items[id];
@@ -1318,60 +1165,46 @@ export function buildOriginalSourceHTML() {
   `;
 }
 
-export function openPreviewModal() {
-  const body = document.getElementById('preview-modal-body');
-  if (body) body.innerHTML = buildPreFinalHTML();
-  openModal('preview-modal');
-}
-
 export function openOriginalPreviewModal() {
-  const userRole = state.currentUser && state.currentUser.role;
-  if (currentPageKey === 'back' || currentPageKey === 'bt1' || currentPageKey === 'bt2' || userRole === 'bt1' || userRole === 'bt2') {
-    showToast('Trang dịch ngược không được phép xem bản gốc Tiếng Anh.', 'error');
-    return;
-  }
   const body = document.getElementById('original-preview-modal-body');
   if (body) body.innerHTML = buildOriginalSourceHTML();
   openModal('original-preview-modal');
 }
 
-// Xây dựng danh sách toàn bộ các bản dịch đã gửi (sắp xếp từ mới tới cũ, không thay thế hay xóa)
-export function buildSubmittedTranslationHTML(roleKey) {
-  const roleNames = {
-    t1: 'Dịch xuôi T1',
-    t2: 'Dịch xuôi T2',
-    bt1: 'Dịch ngược BT1',
-    bt2: 'Dịch ngược BT2'
-  };
-  const history = getRoleSubmissionHistory(roleKey);
-  if (history.length === 0) {
+// Xây dựng danh sách các bản dịch xuôi đã gửi (mới nhất trước, không ghi đè hay xóa)
+export function buildSubmittedListHTML(submissionsList) {
+  const list = Array.isArray(submissionsList) ? submissionsList : [];
+  if (list.length === 0) {
     return `
       <div class="bg-white p-8 rounded-xl border border-sky-200 text-center space-y-2 max-w-2xl mx-auto">
-        <div class="text-base font-bold text-sky-950">${roleNames[roleKey] || roleKey.toUpperCase()}</div>
+        <div class="text-base font-bold text-sky-950">Bản dịch xuôi đã gửi</div>
         <p class="text-sm text-amber-700">Chưa có bản dịch nào được gửi cho Điều phối viên.</p>
       </div>
     `;
   }
 
-  const isBack = roleKey === 'bt1' || roleKey === 'bt2';
   const orderedIds = getOrderedItemIds();
-  const totalVersions = history.length;
+  const totalVersions = list.length;
 
   return `
     <div class="space-y-4">
       <div class="text-xs font-semibold text-sky-800">
-        Tổng cộng ${totalVersions} lần gửi (sắp xếp từ mới tới cũ)
+        Tổng cộng ${totalVersions} bản đã gửi (sắp xếp từ mới tới cũ)
       </div>
-      ${history.map((sub, vIdx) => {
+      ${list.map((sub, vIdx) => {
         const versionNum = totalVersions - vIdx;
         const isLatest = vIdx === 0;
         const displayTime = formatSavedTime(sub.serverTimestamp || sub.submittedAt) || '—';
+        const totalCnt = sub.totalCount ?? orderedIds.length;
+        const compCnt = sub.completedCount ?? orderedIds.filter(id => ((sub.snapshot && sub.snapshot[id] && sub.snapshot[id].text) || '').trim().length > 0).length;
+        const isComplete = compCnt >= totalCnt && totalCnt > 0;
+
         const rowsHtml = orderedIds.map((id, idx) => {
           const item = state.items[id];
           const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
-          const referenceText = isBack
-            ? (item && item.t12 ? escapeHtml(stripLeadingNumber(item.t12)) : '<em class="text-slate-400">Trống</em>')
-            : (item && item.source ? escapeHtml(stripLeadingNumber(item.source)) : '<em class="text-slate-400">Trống</em>');
+          const referenceText = item && item.source
+            ? escapeHtml(stripLeadingNumber(item.source))
+            : '<em class="text-slate-400">Trống</em>';
           const translatedText = snapItem.text
             ? escapeHtml(stripLeadingNumber(snapItem.text))
             : '<em class="text-slate-400">Trống</em>';
@@ -1394,20 +1227,22 @@ export function buildSubmittedTranslationHTML(roleKey) {
             <summary class="cursor-pointer list-none px-5 py-3.5 bg-sky-50/70 hover:bg-sky-100/70 flex flex-wrap items-center justify-between gap-2 transition">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold ${isLatest ? 'bg-sky-500 text-white' : 'bg-sky-100 text-sky-900'}">
-                  Lần gửi #${versionNum}${isLatest ? ' • Mới nhất' : ''}
+                  Bản #${versionNum}${isLatest ? ' • Mới nhất' : ''}
                 </span>
-                <span class="text-sm font-bold text-sky-950">${roleNames[roleKey] || roleKey.toUpperCase()}</span>
+                <span class="text-sm font-bold text-sky-950">${escapeHtml(sub.submittedBy || 'Người dịch xuôi')}</span>
+                ${sub.submittedByEmail ? `<span class="text-xs font-mono text-sky-700">(${escapeHtml(sub.submittedByEmail)})</span>` : ''}
                 <span class="text-xs text-slate-600">
-                  • Người gửi: <strong class="text-sky-900">${escapeHtml(sub.submittedBy || '—')}</strong>
                   • Lúc: <strong class="text-sky-900">${displayTime}</strong>
                 </span>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <button type="button" onclick="event.preventDefault(); event.stopPropagation(); downloadSubmittedTranslationExcel('${roleKey}', '${escapeAttr(sub.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition">
-                  Tải Excel
-                </button>
+                ${isComplete ? `
+                  <button type="button" onclick="event.preventDefault(); event.stopPropagation(); downloadSubmittedTranslationExcel('${escapeAttr(sub.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition">
+                    Tải Excel
+                  </button>
+                ` : ''}
                 <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  ${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục
+                  ${compCnt}/${totalCnt} mục
                 </span>
               </div>
             </summary>
@@ -1417,8 +1252,8 @@ export function buildSubmittedTranslationHTML(roleKey) {
                 <thead>
                   <tr class="bg-sky-50 border-b border-sky-200 text-xs uppercase tracking-wider text-sky-900">
                     <th class="py-2.5 px-3 text-center w-14">STT</th>
-                    <th class="py-2.5 px-3 text-left">${isBack ? 'Bản Tiếng Việt T-12' : 'Bản gốc Tiếng Anh'}</th>
-                    <th class="py-2.5 px-3 text-left">${isBack ? `Bản dịch ngược ${roleKey.toUpperCase()}` : `Bản dịch ${roleKey.toUpperCase()}`}</th>
+                    <th class="py-2.5 px-3 text-left">Bản gốc Tiếng Anh</th>
+                    <th class="py-2.5 px-3 text-left">Bản dịch Tiếng Việt</th>
                     <th class="py-2.5 px-3 text-left">Ghi chú</th>
                   </tr>
                 </thead>
@@ -1437,70 +1272,69 @@ function renderSubmittedModalContent() {
   const bodyEl = document.getElementById('submitted-preview-modal-body');
   if (!bodyEl) return;
 
-  if (titleEl) {
-    titleEl.textContent = currentSubmittedModalAllowSwitch
-      ? 'Lịch sử các bản dịch đã gửi cho Điều phối viên'
-      : `Lịch sử bản dịch ${currentSubmittedModalRole.toUpperCase()} đã gửi`;
+  const isCoord = isCoordinatorUser();
+  if (!isCoord) {
+    if (titleEl) titleEl.textContent = 'Lịch sử bản dịch xuôi đã gửi của tôi';
+    bodyEl.innerHTML = buildSubmittedListHTML(getMyForwardSubmissions());
+    return;
   }
 
-  let tabsHtml = '';
-  if (currentSubmittedModalAllowSwitch) {
-    const roles = [
-      { key: 't1', label: 'Dịch xuôi T1' },
-      { key: 't2', label: 'Dịch xuôi T2' },
-      { key: 'bt1', label: 'Dịch ngược BT1' },
-      { key: 'bt2', label: 'Dịch ngược BT2' }
-    ];
-    tabsHtml = `
-      <div class="flex flex-wrap items-center gap-2 mb-4">
-        ${roles.map(r => {
-          const active = currentSubmittedModalRole === r.key;
-          const count = getRoleSubmissionHistory(r.key).length;
-          return `
-            <button type="button" onclick="switchSubmittedModalRole('${r.key}')" class="px-3.5 py-2 text-xs font-semibold rounded-xl border transition flex items-center gap-1.5 ${
-              active
-                ? 'bg-sky-500 text-white border-sky-600 shadow-sm'
-                : 'bg-white text-sky-900 border-sky-200 hover:bg-sky-50'
-            }">
-              <span>${r.label}</span>
-              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                active
-                  ? (count > 0 ? 'bg-emerald-400/30 text-white' : 'bg-white/20 text-white')
-                  : (count > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')
-              }">
-                ${count > 0 ? `${count} bản` : 'Chưa gửi'}
-              </span>
-            </button>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
+  if (titleEl) titleEl.textContent = 'Lịch sử các bản dịch xuôi đã gửi';
+  const filtered = currentSubmittedModalFilterKey === 'ALL'
+    ? state.forwardSubmissions
+    : state.forwardSubmissions.filter(s =>
+        s.translatorKey === currentSubmittedModalFilterKey ||
+        String(s.submittedByEmail || '').toLowerCase() === currentSubmittedModalFilterKey.toLowerCase()
+      );
 
-  bodyEl.innerHTML = tabsHtml + buildSubmittedTranslationHTML(currentSubmittedModalRole);
+  // Tạo bộ lọc nhanh theo người dịch cho Điều phối viên
+  const uniqueTranslators = [];
+  const seen = new Set();
+  state.forwardSubmissions.forEach(s => {
+    const key = s.translatorKey || String(s.submittedByEmail || '').toLowerCase() || s.submittedBy || 'unknown';
+    if (!seen.has(key)) {
+      seen.add(key);
+      uniqueTranslators.push({ key, label: s.submittedBy || s.submittedByEmail || 'Người dịch' });
+    }
+  });
+
+  const filterHtml = uniqueTranslators.length > 1 ? `
+    <div class="flex flex-wrap items-center gap-2 mb-4">
+      <button type="button" onclick="switchSubmittedModalFilter('ALL')" class="px-3 py-1.5 text-xs font-semibold rounded-xl border transition ${
+        currentSubmittedModalFilterKey === 'ALL'
+          ? 'bg-sky-500 text-white border-sky-600'
+          : 'bg-white text-sky-900 border-sky-200 hover:bg-sky-50'
+      }">
+        Tất cả (${state.forwardSubmissions.length})
+      </button>
+      ${uniqueTranslators.map(t => {
+        const active = currentSubmittedModalFilterKey === t.key;
+        const cnt = state.forwardSubmissions.filter(s => (s.translatorKey || String(s.submittedByEmail || '').toLowerCase() || s.submittedBy || 'unknown') === t.key).length;
+        return `
+          <button type="button" onclick="switchSubmittedModalFilter('${escapeAttr(t.key)}')" class="px-3 py-1.5 text-xs font-semibold rounded-xl border transition ${
+            active
+              ? 'bg-sky-500 text-white border-sky-600'
+              : 'bg-white text-sky-900 border-sky-200 hover:bg-sky-50'
+          }">
+            ${escapeHtml(t.label)} (${cnt})
+          </button>
+        `;
+      }).join('')}
+    </div>
+  ` : '';
+
+  bodyEl.innerHTML = filterHtml + buildSubmittedListHTML(filtered);
 }
 
-export function openSubmittedModal(roleKey = 't1', allowSwitch = false) {
-  const lockedRoles = ['t1', 't2', 'bt1', 'bt2'];
-  const userRole = state.currentUser && state.currentUser.role;
-  if (lockedRoles.includes(userRole)) {
-    // Khóa làm mù tuyệt đối theo đúng vai trò của email đang đăng nhập
-    currentSubmittedModalRole = userRole;
-    currentSubmittedModalAllowSwitch = false;
-  } else if (lockedRoles.includes(currentPageKey)) {
-    currentSubmittedModalRole = currentPageKey;
-    currentSubmittedModalAllowSwitch = false;
-  } else {
-    currentSubmittedModalRole = roleKey || 't1';
-    currentSubmittedModalAllowSwitch = Boolean(allowSwitch);
-  }
+export function openSubmittedModal(filterKey = 'ALL') {
+  currentSubmittedModalFilterKey = isCoordinatorUser() ? (filterKey || 'ALL') : 'MINE';
   renderSubmittedModalContent();
   openModal('submitted-preview-modal');
 }
 
-export function switchSubmittedModalRole(roleKey) {
-  if (!currentSubmittedModalAllowSwitch) return;
-  currentSubmittedModalRole = roleKey;
+export function switchSubmittedModalFilter(filterKey) {
+  if (!isCoordinatorUser()) return;
+  currentSubmittedModalFilterKey = filterKey || 'ALL';
   renderSubmittedModalContent();
 }
 
@@ -1537,6 +1371,7 @@ export function showToast(message, type = 'info') {
 
 export function registerCommonWindowHandlers(extraHandlers = {}) {
   Object.assign(window, {
+    handleGoogleLogin,
     handleLogout,
     openModal,
     closeModal,
@@ -1545,14 +1380,13 @@ export function registerCommonWindowHandlers(extraHandlers = {}) {
     prevItem,
     nextItem,
     goToItem,
-    updateItemField,
+    updateForwardField,
     confirmSaveItemDraft,
-    confirmSubmitTranslation,
+    confirmSubmitForwardTranslation,
     downloadSubmittedTranslationExcel,
-    openPreviewModal,
     openOriginalPreviewModal,
     openSubmittedModal,
-    switchSubmittedModalRole,
+    switchSubmittedModalFilter,
     ...extraHandlers
   });
 }
