@@ -108,6 +108,8 @@ let activeUnsubscribers = [];
 let currentPageKey = 'forward';
 let currentRenderCallback = () => {};
 let currentSubmittedModalFilterKey = 'ALL';
+let pendingProfileUser = null;
+let pendingAllAccounts = [];
 
 export function getAuthInstance() { return auth; }
 export function getDbInstance() { return db; }
@@ -198,6 +200,9 @@ export function hideLoadingScreen() {
 
 export function showLoginScreen(errorMessage = '') {
   hideLoadingScreen();
+  pendingProfileUser = null;
+  const setupEl = document.getElementById('profile-setup-screen');
+  if (setupEl) setupEl.classList.add('hidden');
   const workEl = document.getElementById('workspace-wrapper');
   if (workEl) workEl.classList.add('hidden');
   const loginEl = document.getElementById('login-screen');
@@ -219,10 +224,43 @@ export function showLoginScreen(errorMessage = '') {
   }
 }
 
-export function showWorkspace() {
+export function showProfileSetupScreen(profileDraft) {
   hideLoadingScreen();
+  pendingProfileUser = profileDraft;
   const loginEl = document.getElementById('login-screen');
   if (loginEl) loginEl.classList.add('hidden');
+  const workEl = document.getElementById('workspace-wrapper');
+  if (workEl) workEl.classList.add('hidden');
+
+  const setupEl = document.getElementById('profile-setup-screen');
+  if (setupEl) setupEl.classList.remove('hidden');
+
+  const emailEl = document.getElementById('setup-email');
+  if (emailEl) emailEl.value = (profileDraft && profileDraft.email) || '';
+
+  const nameEl = document.getElementById('setup-name');
+  if (nameEl) {
+    nameEl.value = (profileDraft && profileDraft.name) || '';
+    setTimeout(() => nameEl.focus(), 50);
+  }
+
+  const errEl = document.getElementById('setup-error');
+  if (errEl) errEl.classList.add('hidden');
+
+  const btnEl = document.getElementById('setup-submit-btn');
+  if (btnEl) {
+    btnEl.disabled = false;
+    btnEl.textContent = 'Xác nhận & Bắt đầu dịch';
+  }
+}
+
+export function showWorkspace() {
+  hideLoadingScreen();
+  pendingProfileUser = null;
+  const loginEl = document.getElementById('login-screen');
+  if (loginEl) loginEl.classList.add('hidden');
+  const setupEl = document.getElementById('profile-setup-screen');
+  if (setupEl) setupEl.classList.add('hidden');
   const errBox = document.getElementById('login-error');
   if (errBox) errBox.classList.add('hidden');
   const workEl = document.getElementById('workspace-wrapper');
@@ -375,44 +413,44 @@ export function initPageAuth(pageKey, renderCallback) {
 
 async function resolveUserProfileAndRoute(user) {
   const emailLower = (user.email || '').trim().toLowerCase();
-  const snap = await Promise.race([
-    getDocs(getAccountsCol()),
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Hết thời gian kết nối máy chủ.')), 8000)
-    )
-  ]);
-  const allAccounts = [];
-  snap.forEach(d => allAccounts.push({ id: d.id, ...d.data() }));
-
-  let matched = allAccounts.find(
-    a => a.id === user.uid || (a.email && a.email.trim().toLowerCase() === emailLower)
-  );
-
-  if (matched && !matched.authUid) {
-    matched = { ...matched, authUid: user.uid };
-    try {
-      await setDoc(getAccountDoc(matched.id), { authUid: user.uid }, { merge: true });
-    } catch (_) {}
-  }
-
-  // Trang Dịch xuôi: tự động tạo tài khoản Dịch giả xuôi cho bất kỳ tài khoản Google nào (không cần cấp quyền trước)
+  // Trang Dịch xuôi: đăng nhập lần đầu yêu cầu nhập Họ và tên (Email khóa theo tài khoản Google)
   if (!matched && currentPageKey === 'forward') {
-    matched = {
+    const newProfile = {
       id: user.uid,
       authUid: user.uid,
       email: emailLower,
       role: 'forward',
-      name: user.displayName || emailLower.split('@')[0] || 'Dịch giả xuôi',
+      name: '',
       degree: '',
       specialty: '',
-      org: ''
+      org: '',
+      profileCompleted: false
     };
+    const hasSetupScreen = Boolean(document.getElementById('profile-setup-screen'));
+    if (hasSetupScreen) {
+      pendingAllAccounts = allAccounts;
+      showProfileSetupScreen(newProfile);
+      return;
+    }
+    newProfile.name = user.displayName || emailLower.split('@')[0] || 'Dịch giả xuôi';
+    newProfile.profileCompleted = true;
     try {
-      await setDoc(getAccountDoc(user.uid), matched, { merge: true });
+      await setDoc(getAccountDoc(user.uid), newProfile, { merge: true });
     } catch (err) {
       console.warn('Không thể ghi tự động hồ sơ tài khoản mới:', err);
     }
+    matched = newProfile;
     allAccounts.push(matched);
+  }
+
+  // Nếu tài khoản đã có nhưng chưa hoàn tất bước nhập họ tên lần đầu trên trang Dịch xuôi
+  if (matched && currentPageKey === 'forward' && matched.profileCompleted === false && document.getElementById('profile-setup-screen')) {
+    pendingAllAccounts = allAccounts;
+    showProfileSetupScreen({
+      ...matched,
+      email: emailLower
+    });
+    return;
   }
 
   // Trang Điều phối viên: tài khoản đầu tiên đăng nhập khi chưa có Điều phối viên nào sẽ được gán quyền Điều phối viên
@@ -459,6 +497,75 @@ async function resolveUserProfileAndRoute(user) {
 
   startRealtimeListeners();
   showWorkspace();
+}
+
+export async function handleProfileSetupSubmit(e) {
+  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+  if (!fbUser || !pendingProfileUser) {
+    showLoginScreen('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    return;
+  }
+
+  const nameEl = document.getElementById('setup-name');
+  const errEl = document.getElementById('setup-error');
+  const btnEl = document.getElementById('setup-submit-btn');
+  const fullName = (nameEl ? nameEl.value : '').trim();
+
+  if (!fullName) {
+    if (errEl) {
+      errEl.textContent = 'Vui lòng nhập đầy đủ họ và tên của bạn.';
+      errEl.classList.remove('hidden');
+    }
+    if (nameEl) nameEl.focus();
+    return;
+  }
+
+  if (errEl) errEl.classList.add('hidden');
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = 'Đang lưu thông tin...';
+  }
+
+  const lockedEmail = (fbUser.email || pendingProfileUser.email || '').trim().toLowerCase();
+  const completedProfile = {
+    ...pendingProfileUser,
+    id: pendingProfileUser.id || fbUser.uid,
+    authUid: fbUser.uid,
+    email: lockedEmail,
+    name: fullName,
+    profileCompleted: true
+  };
+
+  try {
+    if (db) {
+      await setDoc(getAccountDoc(completedProfile.id), completedProfile, { merge: true });
+    }
+    const mergedAccounts = [
+      ...pendingAllAccounts.filter(a => a.id !== completedProfile.id),
+      completedProfile
+    ];
+    state.accounts = sortAccountsList(mergedAccounts);
+    state.currentUser = completedProfile;
+    state.filterGroup = 'ALL';
+    state.searchQuery = '';
+    state.currentItemIndex = 0;
+    pendingProfileUser = null;
+    pendingAllAccounts = [];
+
+    startRealtimeListeners();
+    showWorkspace();
+    showToast(`Chào mừng ${fullName}!`, 'success');
+  } catch (err) {
+    console.error('Lỗi lưu thông tin lần đầu:', err);
+    if (errEl) {
+      errEl.textContent = 'Không thể lưu thông tin lên hệ thống. Vui lòng thử lại.';
+      errEl.classList.remove('hidden');
+    }
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = 'Xác nhận & Bắt đầu dịch';
+    }
+  }
 }
 
 function startRealtimeListeners() {
@@ -591,6 +698,8 @@ function smartRefreshUI() {
 
 export async function handleLogout() {
   stopRealtimeListeners();
+  pendingProfileUser = null;
+  pendingAllAccounts = [];
   state.currentUser = null;
   state.itemDrafts = {};
   try {
@@ -1438,6 +1547,7 @@ export function showToast(message, type = 'info') {
 export function registerCommonWindowHandlers(extraHandlers = {}) {
   Object.assign(window, {
     handleGoogleLogin,
+    handleProfileSetupSubmit,
     handleLogout,
     openModal,
     closeModal,
