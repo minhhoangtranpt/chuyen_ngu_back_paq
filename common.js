@@ -55,10 +55,10 @@ export const firebaseConfig =
 export const ROLE_PAGES = {
   coordinator: './coordinator.html',
   t12: './coordinator.html',
-  t1: './t1.html',
-  t2: './t2.html',
-  bt1: './bt1.html',
-  bt2: './bt2.html',
+  t1: './forward.html',
+  t2: './forward.html',
+  bt1: './back.html',
+  bt2: './back.html',
   expert: './expert.html'
 };
 
@@ -333,7 +333,7 @@ export function initPageAuth(pageKey, renderCallback) {
     const fallbackTimer = setTimeout(() => {
       if (!resolvedFirstAuth) {
         if (currentPageKey === 'login') showLoginScreen();
-        else showLoadErrorOnSubpage('Kết nối Firebase bị quá thời gian. Vui lòng kiểm tra mạng và thử lại.');
+        else showLoadErrorOnSubpage('Kết nối hệ thống bị quá thời gian. Vui lòng kiểm tra mạng và thử lại.');
       }
     }, 5000);
 
@@ -370,19 +370,19 @@ export function initPageAuth(pageKey, renderCallback) {
           showLoginScreen();
           const errBox = document.getElementById('login-error');
           if (errBox) {
-            errBox.textContent = 'Không thể đọc dữ liệu phân quyền từ Firestore. Vui lòng kiểm tra kết nối hoặc Firestore Rules.';
+            errBox.textContent = 'Không thể đọc dữ liệu phân quyền từ hệ thống. Vui lòng kiểm tra kết nối và thử lại.';
             errBox.classList.remove('hidden');
           }
         } else {
-          showLoadErrorOnSubpage('Không thể đọc dữ liệu phân quyền từ Firestore. Vui lòng kiểm tra Firestore Rules hoặc thử lại.');
+          showLoadErrorOnSubpage('Không thể đọc dữ liệu phân quyền từ hệ thống. Vui lòng kiểm tra kết nối hoặc thử lại.');
         }
       }
     });
   } catch (err) {
-    console.error('Lỗi khởi tạo Firebase:', err);
+    console.error('Lỗi khởi tạo hệ thống:', err);
     isCloudConnected = false;
     if (currentPageKey === 'login') showLoginScreen();
-    else showLoadErrorOnSubpage('Lỗi khởi tạo Firebase.');
+    else showLoadErrorOnSubpage('Lỗi khởi tạo hệ thống.');
   }
 }
 
@@ -391,7 +391,7 @@ async function resolveUserProfileAndRoute(user) {
   const snap = await Promise.race([
     getDocs(getAccountsCol()),
     new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('Hết thời gian kết nối Firestore.')), 8000)
+      setTimeout(() => reject(new Error('Hết thời gian kết nối máy chủ.')), 8000)
     )
   ]);
   const allAccounts = [];
@@ -449,7 +449,12 @@ async function resolveUserProfileAndRoute(user) {
   }
 
   const isCoordinator = userRole === 'coordinator' || userRole === 't12';
-  const hasPageAccess = isCoordinator || currentPageKey === userRole;
+  const hasPageAccess =
+    isCoordinator ||
+    currentPageKey === userRole ||
+    (currentPageKey === 'forward' && (userRole === 't1' || userRole === 't2')) ||
+    (currentPageKey === 'back' && (userRole === 'bt1' || userRole === 'bt2')) ||
+    (currentPageKey === 'expert' && userRole === 'expert');
   if (!hasPageAccess) {
     window.location.href = targetPageUrl;
     return;
@@ -747,7 +752,7 @@ export function confirmSaveItemDraft(id, afterSave = null) {
     return;
   }
   if (!isCloudReady()) {
-    showToast('Chưa kết nối Firebase.', 'error');
+    showToast('Chưa kết nối máy chủ dữ liệu.', 'error');
     return;
   }
   const fieldLabels = {
@@ -785,7 +790,7 @@ export function confirmSaveItemDraft(id, afterSave = null) {
         else triggerRender();
       } catch (err) {
         console.error('Error saving item draft:', err);
-        showToast('Lỗi lưu dữ liệu lên Firebase.', 'error');
+        showToast('Lỗi lưu dữ liệu lên hệ thống.', 'error');
       }
     }
   );
@@ -793,7 +798,7 @@ export function confirmSaveItemDraft(id, afterSave = null) {
 
 export function confirmSubmitTranslation(roleKey) {
   if (!isCloudReady()) {
-    showToast('Chưa kết nối Firebase.', 'error');
+    showToast('Chưa kết nối máy chủ dữ liệu.', 'error');
     return;
   }
   const noteKey = `${roleKey}Note`;
@@ -824,7 +829,7 @@ export function confirmSubmitTranslation(roleKey) {
 
   openConfirmDialog(
     `Xác nhận gửi bản ${labelMap[roleKey] || roleKey.toUpperCase()}`,
-    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch ${roleKey.toUpperCase()} (${completedCount}/${totalCount} mục đã hoàn thành) cho Điều phối viên?\nMỗi lần gửi sẽ được lưu thành một phiên bản riêng trong lịch sử và không ghi đè bản cũ.`,
+    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch ${roleKey.toUpperCase()} (${completedCount}/${totalCount} mục đã hoàn thành) cho Điều phối viên?`,
     async () => {
       try {
         const nowIso = new Date().toISOString();
@@ -885,14 +890,14 @@ export function confirmSubmitTranslation(roleKey) {
         showToast(`Đã gửi toàn bộ bản dịch ${roleKey.toUpperCase()} cho Điều phối viên thành công!`, 'success');
       } catch (err) {
         console.error('Submit translation error:', err);
-        showToast('Lỗi khi gửi bản dịch lên Firebase.', 'error');
+        showToast('Lỗi khi gửi bản dịch lên hệ thống.', 'error');
       }
     }
   );
 }
 
 // ============================================================================
-// 4B. TẢI FILE EXCEL BẢN DỊCH (.XLSX — TỰ ĐỘNG DỰ PHÒNG .CSV UTF-8 BOM)
+// 4B. TẢI FILE EXCEL BẢN DỊCH HOÀN CHỈNH ĐÃ GỬI (.XLSX — DỰ PHÒNG .CSV)
 // ============================================================================
 let sheetJsPromise = null;
 
@@ -947,55 +952,19 @@ async function exportRowsToExcelFile(filenameBase, sheetName, metaRows, headerRo
   }
 }
 
-export async function downloadCurrentTranslationExcel(roleKey = 't1') {
-  const roleMap = {
-    t1: { label: 'Dịch xuôi T1', field: 't1', noteField: 't1Note', isBack: false },
-    t2: { label: 'Dịch xuôi T2', field: 't2', noteField: 't2Note', isBack: false },
-    t12: { label: 'Tổng hợp T-12', field: 't12', noteField: 't12Note', isBack: false },
-    bt1: { label: 'Dịch ngược BT1', field: 'bt1', noteField: 'bt1Note', isBack: true },
-    bt2: { label: 'Dịch ngược BT2', field: 'bt2', noteField: 'bt2Note', isBack: true },
-    preFinal: { label: 'Bản Tiền chính thức', field: 'preFinal', noteField: 'expertNote', isBack: false }
-  };
-
-  const cfg = roleMap[roleKey] || roleMap.t1;
-  const orderedIds = getOrderedItemIds();
-  const userName = (state.currentUser && (state.currentUser.name || state.currentUser.email)) || '—';
-  const userEmail = (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '—';
-  const nowText = formatSavedTime(new Date().toISOString());
-
-  const metaRows = [
-    ['BẢN DỊCH BACK-PAQ-10', cfg.label],
-    ['Người thực hiện', `${userName} (${userEmail})`],
-    ['Thời gian tải xuống', nowText]
-  ];
-
-  const headerRow = [
-    'STT',
-    cfg.isBack ? 'Bản Tiếng Việt T-12' : 'Bản gốc Tiếng Anh',
-    cfg.label,
-    'Ghi chú'
-  ];
-
-  const dataRows = orderedIds.map((id, idx) => {
-    const item = state.items[id] || {};
-    const refText = cfg.isBack
-      ? stripLeadingNumber(item.t12 || '')
-      : stripLeadingNumber(item.source || '');
-    const transText = stripLeadingNumber(getItemFieldValue(id, cfg.field) || '');
-    const noteText = getItemFieldValue(id, cfg.noteField) || '';
-    return [idx + 1, refText, transText, noteText];
-  });
-
-  const dateStamp = new Date().toISOString().slice(0, 10);
-  const filenameBase = `BanDich_${roleKey.toUpperCase()}_${dateStamp}`;
-  await exportRowsToExcelFile(filenameBase, `BanDich_${roleKey.toUpperCase()}`, metaRows, headerRow, dataRows);
-}
-
 export async function downloadSubmittedTranslationExcel(roleKey, versionId) {
   const history = getRoleSubmissionHistory(roleKey);
   const sub = history.find(x => x.id === versionId) || history[0];
   if (!sub) {
     showToast('Không tìm thấy bản dịch đã gửi để tải xuống.', 'error');
+    return;
+  }
+
+  const orderedIds = getOrderedItemIds();
+  const totalCount = sub.totalCount ?? orderedIds.length;
+  const completedCount = sub.completedCount ?? orderedIds.filter(id => ((sub.snapshot && sub.snapshot[id] && sub.snapshot[id].text) || '').trim().length > 0).length;
+  if (completedCount < totalCount) {
+    showToast('Chỉ được tải Excel đối với bản dịch đã hoàn thành đầy đủ tất cả các mục.', 'error');
     return;
   }
 
@@ -1007,14 +976,13 @@ export async function downloadSubmittedTranslationExcel(roleKey, versionId) {
   };
   const roleLabel = roleNames[roleKey] || roleKey.toUpperCase();
   const isBack = roleKey === 'bt1' || roleKey === 'bt2';
-  const orderedIds = getOrderedItemIds();
   const sentTime = formatSavedTime(sub.serverTimestamp || sub.submittedAt) || '—';
 
   const metaRows = [
     ['BẢN DỊCH ĐÃ GỬI BACK-PAQ-10', roleLabel],
     ['Người gửi', `${sub.submittedBy || '—'}${sub.submittedByEmail ? ` (${sub.submittedByEmail})` : ''}`],
     ['Thời gian gửi', sentTime],
-    ['Tiến độ hoàn thành', `${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục`]
+    ['Tiến độ hoàn thành', `${completedCount}/${totalCount} mục`]
   ];
 
   const headerRow = [
@@ -1357,7 +1325,8 @@ export function openPreviewModal() {
 }
 
 export function openOriginalPreviewModal() {
-  if (currentPageKey === 'bt1' || currentPageKey === 'bt2') {
+  const userRole = state.currentUser && state.currentUser.role;
+  if (currentPageKey === 'back' || currentPageKey === 'bt1' || currentPageKey === 'bt2' || userRole === 'bt1' || userRole === 'bt2') {
     showToast('Trang dịch ngược không được phép xem bản gốc Tiếng Anh.', 'error');
     return;
   }
@@ -1513,7 +1482,12 @@ function renderSubmittedModalContent() {
 
 export function openSubmittedModal(roleKey = 't1', allowSwitch = false) {
   const lockedRoles = ['t1', 't2', 'bt1', 'bt2'];
-  if (lockedRoles.includes(currentPageKey)) {
+  const userRole = state.currentUser && state.currentUser.role;
+  if (lockedRoles.includes(userRole)) {
+    // Khóa làm mù tuyệt đối theo đúng vai trò của email đang đăng nhập
+    currentSubmittedModalRole = userRole;
+    currentSubmittedModalAllowSwitch = false;
+  } else if (lockedRoles.includes(currentPageKey)) {
     currentSubmittedModalRole = currentPageKey;
     currentSubmittedModalAllowSwitch = false;
   } else {
@@ -1574,7 +1548,6 @@ export function registerCommonWindowHandlers(extraHandlers = {}) {
     updateItemField,
     confirmSaveItemDraft,
     confirmSubmitTranslation,
-    downloadCurrentTranslationExcel,
     downloadSubmittedTranslationExcel,
     openPreviewModal,
     openOriginalPreviewModal,
