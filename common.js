@@ -395,8 +395,29 @@ async function resolveUserProfileAndRoute(user) {
     } catch (_) {}
   }
 
-  // Tài khoản đầu tiên đăng nhập vào trang Điều phối viên khi hệ thống chưa có tài khoản nào
-  if (!matched && allAccounts.length === 0 && currentPageKey === 'coordinator') {
+  // Trang Dịch xuôi: tự động tạo tài khoản Dịch giả xuôi cho bất kỳ tài khoản Google nào (không cần cấp quyền trước)
+  if (!matched && currentPageKey === 'forward') {
+    matched = {
+      id: user.uid,
+      authUid: user.uid,
+      email: emailLower,
+      role: 'forward',
+      name: user.displayName || emailLower.split('@')[0] || 'Dịch giả xuôi',
+      degree: '',
+      specialty: '',
+      org: ''
+    };
+    try {
+      await setDoc(getAccountDoc(user.uid), matched, { merge: true });
+    } catch (err) {
+      console.warn('Không thể ghi tự động hồ sơ tài khoản mới:', err);
+    }
+    allAccounts.push(matched);
+  }
+
+  // Trang Điều phối viên: tài khoản đầu tiên đăng nhập khi chưa có Điều phối viên nào sẽ được gán quyền Điều phối viên
+  const hasAnyCoordinator = allAccounts.some(a => normalizeRole(a.role) === 'coordinator');
+  if (!matched && currentPageKey === 'coordinator' && !hasAnyCoordinator) {
     matched = {
       id: user.uid,
       authUid: user.uid,
@@ -415,7 +436,7 @@ async function resolveUserProfileAndRoute(user) {
     await signOut(auth);
     fbUser = null;
     state.currentUser = null;
-    showLoginScreen('Tài khoản của bạn chưa được Điều phối viên cấp quyền trong hệ thống.');
+    showLoginScreen('Tài khoản này không có quyền truy cập trang Điều phối viên.');
     return;
   }
 
