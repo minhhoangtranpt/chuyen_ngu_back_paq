@@ -1,42 +1,5 @@
 // ============================================================================
-// Lõi dùng chung: Cấu hình Firebase, Xác thực, Đồng bộ Firestore & Tiện ích UI
-// (common.js — được nạp bởi các tệp JS riêng của từng trang)
-// ============================================================================
-
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signOut,
-  onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-import {
-  getFirestore,
-  doc,
-  setDoc,
-  deleteDoc,
-  onSnapshot,
-  collection,
-  getDocs,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-export {
-  GoogleAuthProvider,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signOut,
-  setDoc,
-  deleteDoc,
-  serverTimestamp
-};
-
-// ============================================================================
-// 1. CẤU HÌNH FIREBASE (DỰ ÁN: chuyen-ngu-back-paq)
+// 1. CẤU HÌNH FIREBASE
 // ============================================================================
 export const MANUAL_FIREBASE_CONFIG = {
   apiKey: "AIzaSyDTcb9gUB0bNRe9EKXhk0pTdc_gLlJe4l8",
@@ -47,9 +10,6 @@ export const MANUAL_FIREBASE_CONFIG = {
   appId: "1:265825247311:web:a4c1c38e2bec1ba82e0a3a",
   measurementId: "G-FYMM0VVRYS"
 };
-
-// Dán đường dẫn Web App từ Google Apps Script (auto_mail_gas.gs) để tự động gửi mail minh chứng
-export const AUTO_MAIL_WEBHOOK_URL = "";
 
 export const appId = typeof __app_id !== 'undefined' ? __app_id : 'chuyen-ngu-back-paq';
 export const firebaseConfig =
@@ -827,423 +787,222 @@ export function confirmSubmitTranslation(roleKey) {
     bt2: 'Dịch ngược BT2'
   };
 
-  const nowIso = new Date().toISOString();
-  const snapshot = {};
-  orderedIds.forEach(id => {
-    snapshot[id] = {
-      text: getItemFieldValue(id, roleKey) || '',
-      note: getItemFieldValue(id, noteKey) || ''
+  openConfirmDialog(
+    `Xác nhận gửi bản ${labelMap[roleKey] || roleKey.toUpperCase()}`,
+    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch ${roleKey.toUpperCase()} (${completedCount}/${totalCount} mục đã hoàn thành) cho Điều phối viên?\nMỗi lần gửi sẽ được lưu thành một phiên bản riêng trong lịch sử và không ghi đè bản cũ.`,
+    async () => {
+      try {
+        const nowIso = new Date().toISOString();
+        const snapshot = {};
+
+        for (const id of orderedIds) {
+          const textVal = getItemFieldValue(id, roleKey) || '';
+          const noteVal = getItemFieldValue(id, noteKey) || '';
+
+          if (state.itemDrafts[id] && (roleKey in state.itemDrafts[id] || noteKey in state.itemDrafts[id])) {
+            const patch = {
+              [roleKey]: textVal,
+              [noteKey]: noteVal,
+              [`${roleKey}UpdatedAt`]: nowIso
+            };
+            await setDoc(getItemDoc(id), patch, { merge: true });
+            Object.assign(state.items[id], patch);
+            delete state.itemDrafts[id][roleKey];
+            delete state.itemDrafts[id][noteKey];
+            if (Object.keys(state.itemDrafts[id]).length === 0) {
+              delete state.itemDrafts[id];
+            }
+          }
+
+          snapshot[id] = { text: textVal, note: noteVal };
+        }
+
+        const versionId = `${roleKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const baseRecord = {
+          id: versionId,
+          roleKey,
+          submitted: true,
+          submittedAt: nowIso,
+          submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || roleKey.toUpperCase(),
+          submittedByEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
+          submittedByUid: (fbUser && fbUser.uid) || '',
+          completedCount,
+          totalCount,
+          snapshot
+        };
+
+        const firestoreRecord = {
+          ...baseRecord,
+          serverTimestamp: serverTimestamp()
+        };
+
+        await setDoc(getSubmissionHistoryDoc(versionId), firestoreRecord);
+        await setDoc(getSubmissionsDoc(), { [roleKey]: firestoreRecord }, { merge: true });
+
+        state.submissions[roleKey] = baseRecord;
+        if (!Array.isArray(state.submissionHistory[roleKey])) state.submissionHistory[roleKey] = [];
+        state.submissionHistory[roleKey] = [
+          baseRecord,
+          ...state.submissionHistory[roleKey].filter(x => x.id !== versionId)
+        ];
+
+        triggerRender();
+        showToast(`Đã gửi toàn bộ bản dịch ${roleKey.toUpperCase()} cho Điều phối viên thành công!`, 'success');
+      } catch (err) {
+        console.error('Submit translation error:', err);
+        showToast('Lỗi khi gửi bản dịch lên Firebase.', 'error');
+      }
+    }
+  );
+}
+
+// ============================================================================
+// 4B. TẢI FILE EXCEL BẢN DỊCH (.XLSX — TỰ ĐỘNG DỰ PHÒNG .CSV UTF-8 BOM)
+// ============================================================================
+let sheetJsPromise = null;
+
+function loadSheetJS() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  if (sheetJsPromise) return sheetJsPromise;
+
+  sheetJsPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    script.async = true;
+    script.onload = () => {
+      if (window.XLSX) resolve(window.XLSX);
+      else reject(new Error('Không khởi tạo được thư viện Excel.'));
     };
+    script.onerror = () => reject(new Error('Không thể tải thư viện Excel.'));
+    document.head.appendChild(script);
   });
 
-  const versionId = `${roleKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const pendingRecord = {
-    id: versionId,
-    roleKey,
-    roleLabel: labelMap[roleKey] || roleKey.toUpperCase(),
-    submitted: true,
-    submittedAt: nowIso,
-    submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || roleKey.toUpperCase(),
-    submittedByEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
-    submittedByUid: (fbUser && fbUser.uid) || '',
-    completedCount,
-    totalCount,
-    snapshot
+  return sheetJsPromise;
+}
+
+async function exportRowsToExcelFile(filenameBase, sheetName, metaRows, headerRow, dataRows) {
+  const allRows = [...metaRows, [], headerRow, ...dataRows];
+  try {
+    const XLSX = await loadSheetJS();
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(allRows);
+    ws['!cols'] = [
+      { wch: 8 },
+      { wch: 48 },
+      { wch: 48 },
+      { wch: 32 }
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+    XLSX.writeFile(wb, `${filenameBase}.xlsx`);
+    showToast(`Đã tải xuống tệp Excel (${filenameBase}.xlsx).`, 'success');
+  } catch (err) {
+    console.warn('Chuyển sang xuất CSV UTF-8 BOM do không tải được SheetJS:', err);
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvLines = allRows.map(row => row.map(esc).join(',')).join('\n');
+    const blob = new Blob(['\uFEFF' + csvLines], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${filenameBase}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast(`Đã tải xuống tệp bảng tính (${filenameBase}.csv).`, 'success');
+  }
+}
+
+export async function downloadCurrentTranslationExcel(roleKey = 't1') {
+  const roleMap = {
+    t1: { label: 'Dịch xuôi T1', field: 't1', noteField: 't1Note', isBack: false },
+    t2: { label: 'Dịch xuôi T2', field: 't2', noteField: 't2Note', isBack: false },
+    t12: { label: 'Tổng hợp T-12', field: 't12', noteField: 't12Note', isBack: false },
+    bt1: { label: 'Dịch ngược BT1', field: 'bt1', noteField: 'bt1Note', isBack: true },
+    bt2: { label: 'Dịch ngược BT2', field: 'bt2', noteField: 'bt2Note', isBack: true },
+    preFinal: { label: 'Bản Tiền chính thức', field: 'preFinal', noteField: 'expertNote', isBack: false }
   };
 
-  // Mở hộp thoại Ký tay + Niêm phong SHA-256 + serverTimestamp()
-  openSignatureProofModal(pendingRecord);
-}
+  const cfg = roleMap[roleKey] || roleMap.t1;
+  const orderedIds = getOrderedItemIds();
+  const userName = (state.currentUser && (state.currentUser.name || state.currentUser.email)) || '—';
+  const userEmail = (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '—';
+  const nowText = formatSavedTime(new Date().toISOString());
 
-// ============================================================================
-// 4B. MINH CHỨNG CHỐNG CHỐI BỎ: KÝ TAY + MÃ SHA-256 + serverTimestamp()
-// ============================================================================
-let pendingSignatureSubmission = null;
-let signatureHasStroke = false;
-let isDrawingSignature = false;
-let signatureCanvasBound = false;
+  const metaRows = [
+    ['BẢN DỊCH BACK-PAQ-10', cfg.label],
+    ['Người thực hiện', `${userName} (${userEmail})`],
+    ['Thời gian tải xuống', nowText]
+  ];
 
-function buildCanonicalProofString(rec) {
-  const snap = rec.snapshot || {};
-  const sortedKeys = Object.keys(snap).sort();
-  const normalizedItems = sortedKeys.map(k => ({
-    id: k,
-    text: String((snap[k] && snap[k].text) || ''),
-    note: String((snap[k] && snap[k].note) || '')
-  }));
-  return JSON.stringify({
-    v: '1',
-    id: String(rec.id || ''),
-    roleKey: String(rec.roleKey || ''),
-    submittedByUid: String(rec.submittedByUid || ''),
-    submittedByEmail: String(rec.submittedByEmail || '').toLowerCase(),
-    submittedAt: String(rec.submittedAt || ''),
-    signatureDataUrl: String(rec.signatureDataUrl || ''),
-    items: normalizedItems
+  const headerRow = [
+    'STT',
+    cfg.isBack ? 'Bản Tiếng Việt T-12' : 'Bản gốc Tiếng Anh',
+    cfg.label,
+    'Ghi chú'
+  ];
+
+  const dataRows = orderedIds.map((id, idx) => {
+    const item = state.items[id] || {};
+    const refText = cfg.isBack
+      ? stripLeadingNumber(item.t12 || '')
+      : stripLeadingNumber(item.source || '');
+    const transText = stripLeadingNumber(getItemFieldValue(id, cfg.field) || '');
+    const noteText = getItemFieldValue(id, cfg.noteField) || '';
+    return [idx + 1, refText, transText, noteText];
   });
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const filenameBase = `BanDich_${roleKey.toUpperCase()}_${dateStamp}`;
+  await exportRowsToExcelFile(filenameBase, `BanDich_${roleKey.toUpperCase()}`, metaRows, headerRow, dataRows);
 }
 
-async function computeSha256Hex(text) {
-  const bytes = new TextEncoder().encode(text);
-  if (window.crypto && window.crypto.subtle) {
-    const hashBuffer = await window.crypto.subtle.digest('SHA-256', bytes);
-    return Array.from(new Uint8Array(hashBuffer))
-      .map(b => b.toString(16).padStart(2, '0'))
-      .join('');
+export async function downloadSubmittedTranslationExcel(roleKey, versionId) {
+  const history = getRoleSubmissionHistory(roleKey);
+  const sub = history.find(x => x.id === versionId) || history[0];
+  if (!sub) {
+    showToast('Không tìm thấy bản dịch đã gửi để tải xuống.', 'error');
+    return;
   }
-  // Dự phòng nếu trình duyệt không ở ngữ cảnh HTTPS
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < bytes.length; i++) {
-    h1 = Math.imul(h1 ^ bytes[i], 2654435761);
-    h2 = Math.imul(h2 ^ bytes[i], 1597334677);
-  }
-  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
-}
 
-// Tạo dữ liệu và tự động gửi email minh chứng cho Điều phối viên + Người dịch qua Google Apps Script
-function buildAutoProofEmailPayload(record) {
   const roleNames = {
     t1: 'Dịch xuôi T1',
     t2: 'Dịch xuôi T2',
     bt1: 'Dịch ngược BT1',
     bt2: 'Dịch ngược BT2'
   };
-  const roleLabel = roleNames[record.roleKey] || String(record.roleKey || '').toUpperCase();
-  const isBack = record.roleKey === 'bt1' || record.roleKey === 'bt2';
+  const roleLabel = roleNames[roleKey] || roleKey.toUpperCase();
+  const isBack = roleKey === 'bt1' || roleKey === 'bt2';
   const orderedIds = getOrderedItemIds();
-  const coordinatorEmails = state.accounts
-    .filter(a => a.role === 'coordinator' && a.email)
-    .map(a => a.email.trim().toLowerCase());
+  const sentTime = formatSavedTime(sub.serverTimestamp || sub.submittedAt) || '—';
 
-  const itemsList = orderedIds.map((id, idx) => {
+  const metaRows = [
+    ['BẢN DỊCH ĐÃ GỬI BACK-PAQ-10', roleLabel],
+    ['Người gửi', `${sub.submittedBy || '—'}${sub.submittedByEmail ? ` (${sub.submittedByEmail})` : ''}`],
+    ['Thời gian gửi', sentTime],
+    ['Tiến độ hoàn thành', `${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục`]
+  ];
+
+  const headerRow = [
+    'STT',
+    isBack ? 'Bản Tiếng Việt T-12' : 'Bản gốc Tiếng Anh',
+    isBack ? `Bản dịch ngược ${roleKey.toUpperCase()}` : `Bản dịch ${roleKey.toUpperCase()}`,
+    'Ghi chú'
+  ];
+
+  const dataRows = orderedIds.map((id, idx) => {
     const item = state.items[id] || {};
-    const snapItem = (record.snapshot && record.snapshot[id]) || { text: '', note: '' };
-    return {
-      stt: idx + 1,
-      reference: isBack ? stripLeadingNumber(item.t12 || '') : stripLeadingNumber(item.source || ''),
-      translation: stripLeadingNumber(snapItem.text || ''),
-      note: snapItem.note || ''
-    };
+    const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
+    const refText = isBack
+      ? stripLeadingNumber(item.t12 || '')
+      : stripLeadingNumber(item.source || '');
+    const transText = stripLeadingNumber(snapItem.text || '');
+    const noteText = snapItem.note || '';
+    return [idx + 1, refText, transText, noteText];
   });
 
-  return {
-    coordinatorEmails: [...new Set(coordinatorEmails)],
-    translatorEmail: (record.submittedByEmail || '').trim().toLowerCase(),
-    translatorName: record.submittedBy || '',
-    translatorUid: record.submittedByUid || '',
-    roleKey: record.roleKey || '',
-    roleLabel,
-    isBack,
-    versionId: record.id || '',
-    submittedAt: formatSavedTime(record.submittedAt) || record.submittedAt || '',
-    completedCount: record.completedCount || orderedIds.length,
-    totalCount: record.totalCount || orderedIds.length,
-    sha256Hash: record.sha256Hash || '',
-    signatureDataUrl: record.signatureDataUrl || '',
-    subject: `[Minh chứng Back-PAQ-10] ${roleLabel} - ${record.submittedBy || record.submittedByEmail}`,
-    items: itemsList
-  };
-}
-
-async function sendAutoProofEmail(record) {
-  const webhookUrl = (AUTO_MAIL_WEBHOOK_URL || '').trim();
-  if (!webhookUrl) {
-    return { sent: false, reason: 'not_configured' };
-  }
-  try {
-    const payload = buildAutoProofEmailPayload(record);
-    await fetch(webhookUrl, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload)
-    });
-    return { sent: true };
-  } catch (err) {
-    console.error('Auto proof email error:', err);
-    return { sent: false, reason: 'error' };
-  }
-}
-
-function ensureSignatureProofModal() {
-  let modal = document.getElementById('signature-proof-modal');
-  if (modal) return modal;
-
-  modal = document.createElement('div');
-  modal.id = 'signature-proof-modal';
-  modal.className = 'no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4';
-  modal.innerHTML = `
-    <div class="bg-white rounded-2xl shadow-xl max-w-xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[92vh]">
-      <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
-        <h3 class="font-bold text-base">Ký xác nhận & Niêm phong bản dịch</h3>
-        <button type="button" onclick="cancelSignatureProofModal()" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
-      </div>
-      <div class="p-5 space-y-4 overflow-y-auto flex-1">
-        <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 text-xs space-y-1 text-sky-950">
-          <div class="flex flex-wrap justify-between gap-2">
-            <span><strong>Chuyên gia:</strong> <span id="sig-signer-name">—</span></span>
-            <span><strong>Bản dịch:</strong> <span id="sig-role-label">—</span></span>
-          </div>
-          <div class="flex flex-wrap justify-between gap-2 text-slate-600">
-            <span><strong>Email Google:</strong> <span id="sig-signer-email" class="font-mono">—</span></span>
-            <span><strong>Hoàn thành:</strong> <span id="sig-completed-count" class="font-bold text-emerald-700">—</span></span>
-          </div>
-          <div class="text-[11px] text-slate-500">
-            Hệ thống sẽ tự động gắn <strong>dấu thời gian máy chủ Google</strong> và tạo <strong>mã niêm phong SHA-256</strong> để bảo đảm tính nguyên bản của bản dịch.
-          </div>
-        </div>
-
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between">
-            <label class="text-xs font-bold text-sky-950">Chữ ký tay xác nhận của người dịch *</label>
-            <button type="button" onclick="clearSignatureCanvas()" class="text-xs font-semibold text-rose-600 hover:underline">Xóa ký lại</button>
-          </div>
-          <div class="relative rounded-xl border-2 border-dashed border-sky-300 bg-white overflow-hidden">
-            <canvas id="signature-pad-canvas" width="560" height="170" style="touch-action: none;" class="w-full h-40 block cursor-crosshair bg-white"></canvas>
-            <div id="sig-canvas-hint" class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-400">
-              Ký tên bằng chuột hoặc ngón tay vào khung này
-            </div>
-          </div>
-        </div>
-
-        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 cursor-pointer select-none">
-          <input id="sig-commit-checkbox" type="checkbox" onchange="updateSignatureConfirmState()" class="mt-0.5 w-4 h-4 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500" />
-          <span class="text-xs font-medium text-emerald-950 leading-relaxed">
-            Tôi cam kết đây là bản dịch độc lập do chính tôi thực hiện và đồng ý niêm phong bản dịch gửi tới Điều phối viên.
-          </span>
-        </label>
-
-        <div class="flex items-center justify-end gap-2 pt-2 border-t border-sky-100">
-          <button type="button" onclick="cancelSignatureProofModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition">
-            Hủy bỏ
-          </button>
-          <button id="sig-finalize-btn" type="button" disabled onclick="finalizeSignatureSubmission()" class="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm transition">
-            Ký xác nhận & Gửi bản dịch
-          </button>
-        </div>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(modal);
-  bindSignatureCanvasEvents();
-  return modal;
-}
-
-function bindSignatureCanvasEvents() {
-  if (signatureCanvasBound) return;
-  const canvas = document.getElementById('signature-pad-canvas');
-  if (!canvas) return;
-  signatureCanvasBound = true;
-  const ctx = canvas.getContext('2d');
-
-  const getPos = (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY
-    };
-  };
-
-  canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    canvas.setPointerCapture(e.pointerId);
-    isDrawingSignature = true;
-    const pos = getPos(e);
-    ctx.strokeStyle = '#0c4a6e';
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(pos.x, pos.y);
-  });
-
-  canvas.addEventListener('pointermove', (e) => {
-    if (!isDrawingSignature) return;
-    e.preventDefault();
-    const pos = getPos(e);
-    ctx.lineTo(pos.x, pos.y);
-    ctx.stroke();
-    if (!signatureHasStroke) {
-      signatureHasStroke = true;
-      const hint = document.getElementById('sig-canvas-hint');
-      if (hint) hint.classList.add('hidden');
-      updateSignatureConfirmState();
-    }
-  });
-
-  const endDraw = () => {
-    if (!isDrawingSignature) return;
-    isDrawingSignature = false;
-    ctx.closePath();
-  };
-  canvas.addEventListener('pointerup', endDraw);
-  canvas.addEventListener('pointercancel', endDraw);
-}
-
-export function clearSignatureCanvas() {
-  const canvas = document.getElementById('signature-pad-canvas');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  signatureHasStroke = false;
-  const hint = document.getElementById('sig-canvas-hint');
-  if (hint) hint.classList.remove('hidden');
-  updateSignatureConfirmState();
-}
-
-export function updateSignatureConfirmState() {
-  const cb = document.getElementById('sig-commit-checkbox');
-  const btn = document.getElementById('sig-finalize-btn');
-  if (!cb || !btn) return;
-  btn.disabled = !(signatureHasStroke && cb.checked);
-}
-
-function openSignatureProofModal(pendingRecord) {
-  pendingSignatureSubmission = pendingRecord;
-  ensureSignatureProofModal();
-
-  document.getElementById('sig-signer-name').textContent = pendingRecord.submittedBy || '—';
-  document.getElementById('sig-role-label').textContent = pendingRecord.roleLabel || pendingRecord.roleKey.toUpperCase();
-  document.getElementById('sig-signer-email').textContent = pendingRecord.submittedByEmail || '—';
-  document.getElementById('sig-completed-count').textContent = `${pendingRecord.completedCount}/${pendingRecord.totalCount} mục`;
-
-  const cb = document.getElementById('sig-commit-checkbox');
-  if (cb) cb.checked = false;
-  clearSignatureCanvas();
-  openModal('signature-proof-modal');
-}
-
-export function cancelSignatureProofModal() {
-  pendingSignatureSubmission = null;
-  clearSignatureCanvas();
-  closeModal('signature-proof-modal');
-}
-
-export async function finalizeSignatureSubmission() {
-  if (!pendingSignatureSubmission) return;
-  const cb = document.getElementById('sig-commit-checkbox');
-  const btn = document.getElementById('sig-finalize-btn');
-  const canvas = document.getElementById('signature-pad-canvas');
-
-  if (!signatureHasStroke) {
-    showToast('Vui lòng ký tên vào khung chữ ký trước khi gửi.', 'error');
-    return;
-  }
-  if (!cb || !cb.checked) {
-    showToast('Vui lòng tích vào ô cam kết trước khi gửi.', 'error');
-    return;
-  }
-  if (!isCloudReady()) {
-    showToast('Chưa kết nối Firebase.', 'error');
-    return;
-  }
-
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'Đang niêm phong & lưu...';
-  }
-
-  const sub = pendingSignatureSubmission;
-  const roleKey = sub.roleKey;
-  const noteKey = `${roleKey}Note`;
-  const orderedIds = getOrderedItemIds();
-  const nowIso = new Date().toISOString();
-  const signatureDataUrl = canvas ? canvas.toDataURL('image/png') : '';
-
-  try {
-    // Lưu các bản nháp còn dang dở của vai trò này lên Firestore trước khi chốt
-    for (const id of orderedIds) {
-      const snapItem = sub.snapshot[id] || { text: '', note: '' };
-      if (state.itemDrafts[id] && (roleKey in state.itemDrafts[id] || noteKey in state.itemDrafts[id])) {
-        const patch = {
-          [roleKey]: snapItem.text,
-          [noteKey]: snapItem.note,
-          [`${roleKey}UpdatedAt`]: nowIso
-        };
-        await setDoc(getItemDoc(id), patch, { merge: true });
-        Object.assign(state.items[id], patch);
-        delete state.itemDrafts[id][roleKey];
-        delete state.itemDrafts[id][noteKey];
-        if (Object.keys(state.itemDrafts[id]).length === 0) {
-          delete state.itemDrafts[id];
-        }
-      }
-    }
-
-    const baseRecord = {
-      id: sub.id,
-      roleKey,
-      submitted: true,
-      submittedAt: nowIso,
-      submittedBy: sub.submittedBy,
-      submittedByEmail: sub.submittedByEmail,
-      submittedByUid: sub.submittedByUid,
-      completedCount: sub.completedCount,
-      totalCount: sub.totalCount,
-      signatureDataUrl,
-      snapshot: sub.snapshot
-    };
-
-    const sha256Hash = await computeSha256Hex(buildCanonicalProofString(baseRecord));
-
-    const firestoreRecord = {
-      ...baseRecord,
-      sha256Hash,
-      proofVersion: 'v1',
-      serverTimestamp: serverTimestamp()
-    };
-
-    await setDoc(getSubmissionHistoryDoc(sub.id), firestoreRecord);
-    await setDoc(getSubmissionsDoc(), { [roleKey]: firestoreRecord }, { merge: true });
-
-    const localRecord = { ...baseRecord, sha256Hash, proofVersion: 'v1' };
-    state.submissions[roleKey] = localRecord;
-    if (!Array.isArray(state.submissionHistory[roleKey])) state.submissionHistory[roleKey] = [];
-    state.submissionHistory[roleKey] = [
-      localRecord,
-      ...state.submissionHistory[roleKey].filter(x => x.id !== sub.id)
-    ];
-
-    // Tự động gửi email minh chứng bản dịch cho Điều phối viên và chính Người dịch
-    const mailResult = await sendAutoProofEmail(localRecord);
-
-    pendingSignatureSubmission = null;
-    closeModal('signature-proof-modal');
-    triggerRender();
-    if (mailResult.sent) {
-      showToast(`Đã ký xác nhận, niêm phong SHA-256 và gửi email minh chứng cho Điều phối viên & ${sub.submittedByEmail}!`, 'success');
-    } else if (mailResult.reason === 'not_configured') {
-      showToast(`Đã lưu bản dịch & mã SHA-256 lên Firebase (chưa cấu hình AUTO_MAIL_WEBHOOK_URL để gửi mail tự động).`, 'info');
-    } else {
-      showToast(`Đã lưu bản dịch lên Firebase, nhưng gửi email tự động gặp lỗi kết nối.`, 'error');
-    }
-  } catch (err) {
-    console.error('Signature submission error:', err);
-    showToast('Lỗi khi lưu bản dịch lên Firebase.', 'error');
-  } finally {
-    if (btn) {
-      btn.textContent = 'Ký xác nhận & Gửi bản dịch';
-      updateSignatureConfirmState();
-    }
-  }
-}
-
-export async function verifySubmissionIntegrity(roleKey, versionId) {
-  const history = getRoleSubmissionHistory(roleKey);
-  const sub = history.find(x => x.id === versionId);
-  if (!sub || !sub.sha256Hash) {
-    showToast('Bản gửi cũ này chưa có mã niêm phong SHA-256.', 'info');
-    return;
-  }
-  const recomputed = await computeSha256Hex(buildCanonicalProofString(sub));
-  if (recomputed === sub.sha256Hash) {
-    showToast('Hợp lệ: Dữ liệu bản dịch & chữ ký còn nguyên vẹn 100%, khớp mã SHA-256!', 'success');
-  } else {
-    showToast('Cảnh báo: Mã SHA-256 không khớp! Dữ liệu có dấu hiệu đã bị thay đổi.', 'error');
-  }
+  const dateStamp = (sub.submittedAt || new Date().toISOString()).slice(0, 10);
+  const filenameBase = `BanDichDaGui_${roleKey.toUpperCase()}_${dateStamp}`;
+  await exportRowsToExcelFile(filenameBase, `DaGui_${roleKey.toUpperCase()}`, metaRows, headerRow, dataRows);
 }
 
 // ============================================================================
@@ -1640,42 +1399,14 @@ export function buildSubmittedTranslationHTML(roleKey) {
                 </span>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                ${sub.sha256Hash ? `
-                  <button type="button" onclick="event.preventDefault(); event.stopPropagation(); verifySubmissionIntegrity('${roleKey}', '${escapeAttr(sub.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 transition">
-                    Kiểm tra toàn vẹn
-                  </button>
-                ` : ''}
+                <button type="button" onclick="event.preventDefault(); event.stopPropagation(); downloadSubmittedTranslationExcel('${roleKey}', '${escapeAttr(sub.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition">
+                  Tải Excel
+                </button>
                 <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   ${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục
                 </span>
               </div>
             </summary>
-
-            ${(sub.signatureDataUrl || sub.sha256Hash) ? `
-              <div class="px-5 py-3 bg-emerald-50/40 border-t border-sky-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div class="space-y-1 min-w-0">
-                  <div class="font-bold text-emerald-900">Minh chứng xác thực & Niêm phong</div>
-                  <div class="text-slate-600">
-                    Google Email: <span class="font-mono text-sky-950">${escapeHtml(sub.submittedByEmail || '—')}</span>
-                    ${sub.submittedByUid ? ` • UID: <span class="font-mono text-slate-500">${escapeHtml(sub.submittedByUid)}</span>` : ''}
-                  </div>
-                  <div class="text-slate-600">
-                    Giờ máy chủ Google: <strong class="text-sky-950">${displayTime}</strong>
-                  </div>
-                  ${sub.sha256Hash ? `
-                    <div class="text-slate-600 break-all">
-                      Mã SHA-256: <code class="font-mono text-[11px] bg-white px-1.5 py-0.5 rounded border border-emerald-200 text-emerald-900">${escapeHtml(sub.sha256Hash)}</code>
-                    </div>
-                  ` : ''}
-                </div>
-                ${sub.signatureDataUrl ? `
-                  <div class="shrink-0 bg-white border border-sky-200 rounded-xl p-2 text-center">
-                    <img src="${escapeAttr(sub.signatureDataUrl)}" alt="Chữ ký tay người dịch" class="h-14 w-auto mx-auto object-contain" />
-                    <div class="text-[10px] text-slate-500 mt-0.5">Chữ ký tay người dịch</div>
-                  </div>
-                ` : ''}
-              </div>
-            ` : ''}
 
             <div class="p-4 sm:p-5 overflow-x-auto border-t border-sky-100">
               <table class="w-full border-collapse text-sm">
@@ -1792,7 +1523,7 @@ export function showToast(message, type = 'info') {
   setTimeout(() => {
     toast.style.opacity = '0';
     setTimeout(() => toast.remove(), 300);
-  }, 3400);
+  }, 4500);
 }
 
 export function registerCommonWindowHandlers(extraHandlers = {}) {
@@ -1808,15 +1539,12 @@ export function registerCommonWindowHandlers(extraHandlers = {}) {
     updateItemField,
     confirmSaveItemDraft,
     confirmSubmitTranslation,
+    downloadCurrentTranslationExcel,
+    downloadSubmittedTranslationExcel,
     openPreviewModal,
     openOriginalPreviewModal,
     openSubmittedModal,
     switchSubmittedModalRole,
-    clearSignatureCanvas,
-    updateSignatureConfirmState,
-    finalizeSignatureSubmission,
-    cancelSignatureProofModal,
-    verifySubmissionIntegrity,
     ...extraHandlers
   });
 }
