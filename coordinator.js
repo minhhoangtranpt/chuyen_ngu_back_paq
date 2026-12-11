@@ -810,6 +810,9 @@ function renderSynthesis() {
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
+          <button type="button" onclick="downloadCurrentTranslationExcel('t12')" class="px-2.5 py-1 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 transition">
+            Tải Excel T-12
+          </button>
           <button type="button" onclick="openSubmittedModal('t1', true)" class="px-2.5 py-1 rounded-lg border transition hover:opacity-85 ${t1Submitted ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}">
             T1: ${t1Submitted ? `Đã gửi ${t1History.length} bản • Xem` : 'Chưa gửi'}
           </button>
@@ -917,6 +920,9 @@ function renderForward(activeT = 't1') {
           <button type="button" onclick="openOriginalPreviewModal()" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 shadow-sm transition">
             Xem bản gốc
           </button>
+          <button type="button" onclick="downloadCurrentTranslationExcel('${activeT}')" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 shadow-sm transition">
+            Tải Excel
+          </button>
           <button type="button" onclick="openSubmittedModal('${activeT}', true)" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 shadow-sm transition">
             Xem bản đã gửi
           </button>
@@ -993,6 +999,9 @@ function renderBack(activeBT = 'bt1') {
         <div class="flex items-center gap-2 flex-wrap">
           <button onclick="switchBackSubTab('bt1')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT1</button>
           <button onclick="switchBackSubTab('bt2')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT2</button>
+          <button type="button" onclick="downloadCurrentTranslationExcel('${activeBT}')" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 shadow-sm transition">
+            Tải Excel
+          </button>
           <button type="button" onclick="openSubmittedModal('${activeBT}', true)" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 shadow-sm transition">
             Xem bản đã gửi
           </button>
