@@ -97,12 +97,12 @@ function confirmSaveExpertProfile(roleKey, title) {
   const patch = state.expertDrafts[roleKey];
   if (!patch || Object.keys(patch).length === 0) return;
   if (!isCloudReady()) {
-    showToast('Chưa kết nối Firebase.', 'error');
+    showToast('Chưa kết nối máy chủ dữ liệu.', 'error');
     return;
   }
   openConfirmDialog(
     'Xác nhận lưu hồ sơ chuyên gia',
-    `Bạn có chắc chắn muốn cập nhật thông tin cho "${title}" lên Firebase?`,
+    `Bạn có chắc chắn muốn cập nhật thông tin cho "${title}" lên hệ thống?`,
     async () => {
       try {
         await setDoc(getExpertsDoc(), { [roleKey]: patch }, { merge: true });
@@ -112,7 +112,7 @@ function confirmSaveExpertProfile(roleKey, title) {
         showToast(`Đã cập nhật hồ sơ ${title}.`, 'success');
       } catch (err) {
         console.error('Error saving expert:', err);
-        showToast('Lỗi lưu hồ sơ chuyên gia lên Firebase.', 'error');
+        showToast('Lỗi lưu hồ sơ chuyên gia lên hệ thống.', 'error');
       }
     }
   );
@@ -124,7 +124,7 @@ function confirmSaveExpertProfile(roleKey, title) {
 function setExpertScore(id, score) {
   if (!state.items[id] || !state.currentUser) return;
   if (!isCloudReady()) {
-    showToast('Chưa kết nối Firebase.', 'error');
+    showToast('Chưa kết nối máy chủ dữ liệu.', 'error');
     return;
   }
   const rubric = EXPERT_SCORE_RUBRIC.find(r => r.score === score);
@@ -150,7 +150,68 @@ function setExpertScore(id, score) {
         showToast(`Đã lưu điểm ${score} (${rubric.level}) cho Mục ${itemNo}.`, 'success');
       } catch (err) {
         console.error('Error saving expert score:', err);
-        showToast('Lỗi lưu điểm đánh giá lên Firebase.', 'error');
+        showToast('Lỗi lưu điểm đánh giá lên hệ thống.', 'error');
+      }
+    }
+  );
+}
+
+function copySubmittedToField(id, fromRoleKey, toField) {
+  const subData = getSubmittedItemData(fromRoleKey, id);
+  const val = (subData && subData.text) || '';
+  if (!val.trim()) {
+    showToast('Nguồn sao chép đang trống!', 'error');
+    return;
+  }
+  openConfirmDialog(
+    'Xác nhận sao chép nội dung',
+    `Bạn có chắc chắn muốn sao chép "${val}" sang ${toField.toUpperCase()}?`,
+    async () => {
+      if (!isCloudReady()) {
+        showToast('Chưa kết nối máy chủ dữ liệu.', 'error');
+        return;
+      }
+      try {
+        const nowIso = new Date().toISOString();
+        const patch = { [toField]: val, [`${toField}UpdatedAt`]: nowIso };
+        await setDoc(getItemDoc(id), patch, { merge: true });
+        Object.assign(state.items[id], patch);
+        if (state.itemDrafts[id]) delete state.itemDrafts[id][toField];
+        renderCoordinatorPage();
+        showToast(`Đã sao chép từ ${fromRoleKey.toUpperCase()} sang ${toField.toUpperCase()}.`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Lỗi khi lưu lên hệ thống.', 'error');
+      }
+    }
+  );
+}
+
+function copyToField(id, fromField, toField) {
+  const val = (state.items[id] && state.items[id][fromField]) || '';
+  if (!val.trim()) {
+    showToast('Nguồn sao chép đang trống!', 'error');
+    return;
+  }
+  openConfirmDialog(
+    'Xác nhận sao chép nội dung',
+    `Bạn có chắc chắn muốn sao chép "${val}" sang ${toField.toUpperCase()}?`,
+    async () => {
+      if (!isCloudReady()) {
+        showToast('Chưa kết nối máy chủ dữ liệu.', 'error');
+        return;
+      }
+      try {
+        const nowIso = new Date().toISOString();
+        const patch = { [toField]: val, [`${toField}UpdatedAt`]: nowIso };
+        await setDoc(getItemDoc(id), patch, { merge: true });
+        Object.assign(state.items[id], patch);
+        if (state.itemDrafts[id]) delete state.itemDrafts[id][toField];
+        renderCoordinatorPage();
+        showToast(`Đã sao chép từ ${fromField.toUpperCase()} sang ${toField.toUpperCase()}.`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Lỗi khi lưu lên hệ thống.', 'error');
       }
     }
   );
@@ -285,7 +346,7 @@ async function saveAccountForm(e) {
           }
         } catch (err) {
           console.error('Error saving account:', err);
-          showToast('Lỗi khi lưu thông tin tài khoản lên Firestore.', 'error');
+          showToast('Lỗi khi lưu thông tin tài khoản lên hệ thống.', 'error');
           return;
         }
       }
@@ -406,7 +467,7 @@ function handleImportJSON(event) {
       const data = JSON.parse(e.target.result);
       openConfirmDialog(
         'Xác nhận nhập và gộp dữ liệu',
-        'Bạn có chắc chắn muốn gộp dữ liệu từ tệp sao lưu này lên Firebase?',
+        'Bạn có chắc chắn muốn gộp dữ liệu từ tệp sao lưu này lên hệ thống?',
         async () => {
           let mergedCount = 0;
 
@@ -467,7 +528,7 @@ function handleImportJSON(event) {
 
           renderCoordinatorPage();
           closeModal('export-modal');
-          showToast(`Đã gộp ${mergedCount} trường dữ liệu lên Firebase.`, 'success');
+          showToast(`Đã gộp ${mergedCount} trường dữ liệu lên hệ thống.`, 'success');
         }
       );
     } catch (err) {
@@ -525,7 +586,7 @@ function confirmAction(type) {
   if (type === 'demo') {
     openConfirmDialog(
       'Xác nhận nạp dữ liệu mẫu',
-      'Hệ thống sẽ nạp dữ liệu minh họa lên Firebase cho một số mục để kiểm thử quy trình. Bạn có chắc chắn?',
+      'Hệ thống sẽ nạp dữ liệu minh họa cho một số mục để kiểm thử quy trình. Bạn có chắc chắn?',
       loadDemoData
     );
   }
@@ -580,7 +641,7 @@ async function loadDemoData() {
   }
 
   renderCoordinatorPage();
-  showToast('Đã nạp dữ liệu mẫu lên Firebase thành công!', 'success');
+  showToast('Đã nạp dữ liệu mẫu thành công!', 'success');
 }
 
 // ============================================================================
@@ -810,9 +871,6 @@ function renderSynthesis() {
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-2 text-xs font-semibold">
-          <button type="button" onclick="downloadCurrentTranslationExcel('t12')" class="px-2.5 py-1 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 transition">
-            Tải Excel T-12
-          </button>
           <button type="button" onclick="openSubmittedModal('t1', true)" class="px-2.5 py-1 rounded-lg border transition hover:opacity-85 ${t1Submitted ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}">
             T1: ${t1Submitted ? `Đã gửi ${t1History.length} bản • Xem` : 'Chưa gửi'}
           </button>
@@ -920,9 +978,6 @@ function renderForward(activeT = 't1') {
           <button type="button" onclick="openOriginalPreviewModal()" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 shadow-sm transition">
             Xem bản gốc
           </button>
-          <button type="button" onclick="downloadCurrentTranslationExcel('${activeT}')" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 shadow-sm transition">
-            Tải Excel
-          </button>
           <button type="button" onclick="openSubmittedModal('${activeT}', true)" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 shadow-sm transition">
             Xem bản đã gửi
           </button>
@@ -999,9 +1054,6 @@ function renderBack(activeBT = 'bt1') {
         <div class="flex items-center gap-2 flex-wrap">
           <button onclick="switchBackSubTab('bt1')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt1' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT1</button>
           <button onclick="switchBackSubTab('bt2')" class="px-3 py-1.5 text-sm font-semibold rounded-xl transition ${activeBT === 'bt2' ? 'bg-sky-500 text-white shadow-sm' : 'bg-sky-50 text-sky-800 hover:bg-sky-100'}">Bản BT2</button>
-          <button type="button" onclick="downloadCurrentTranslationExcel('${activeBT}')" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 shadow-sm transition">
-            Tải Excel
-          </button>
           <button type="button" onclick="openSubmittedModal('${activeBT}', true)" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 shadow-sm transition">
             Xem bản đã gửi
           </button>
