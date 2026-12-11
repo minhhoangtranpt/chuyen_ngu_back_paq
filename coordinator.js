@@ -217,67 +217,6 @@ function copyToField(id, fromField, toField) {
   );
 }
 
-function copySubmittedToField(id, fromRoleKey, toField) {
-  const subData = getSubmittedItemData(fromRoleKey, id);
-  const val = (subData && subData.text) || '';
-  if (!val.trim()) {
-    showToast('Nguồn sao chép đang trống!', 'error');
-    return;
-  }
-  openConfirmDialog(
-    'Xác nhận sao chép nội dung',
-    `Bạn có chắc chắn muốn sao chép "${val}" sang ${toField.toUpperCase()}?`,
-    async () => {
-      if (!isCloudReady()) {
-        showToast('Chưa kết nối Firebase.', 'error');
-        return;
-      }
-      try {
-        const nowIso = new Date().toISOString();
-        const patch = { [toField]: val, [`${toField}UpdatedAt`]: nowIso };
-        await setDoc(getItemDoc(id), patch, { merge: true });
-        Object.assign(state.items[id], patch);
-        if (state.itemDrafts[id]) delete state.itemDrafts[id][toField];
-        renderCoordinatorPage();
-        showToast(`Đã sao chép từ ${fromRoleKey.toUpperCase()} sang ${toField.toUpperCase()}.`, 'success');
-      } catch (err) {
-        console.error(err);
-        showToast('Lỗi khi lưu lên Firebase.', 'error');
-      }
-    }
-  );
-}
-
-function copyToField(id, fromField, toField) {
-  const val = (state.items[id] && state.items[id][fromField]) || '';
-  if (!val.trim()) {
-    showToast('Nguồn sao chép đang trống!', 'error');
-    return;
-  }
-  openConfirmDialog(
-    'Xác nhận sao chép nội dung',
-    `Bạn có chắc chắn muốn sao chép "${val}" sang ${toField.toUpperCase()}?`,
-    async () => {
-      if (!isCloudReady()) {
-        showToast('Chưa kết nối Firebase.', 'error');
-        return;
-      }
-      try {
-        const nowIso = new Date().toISOString();
-        const patch = { [toField]: val, [`${toField}UpdatedAt`]: nowIso };
-        await setDoc(getItemDoc(id), patch, { merge: true });
-        Object.assign(state.items[id], patch);
-        if (state.itemDrafts[id]) delete state.itemDrafts[id][toField];
-        renderCoordinatorPage();
-        showToast(`Đã sao chép từ ${fromField.toUpperCase()} sang ${toField.toUpperCase()}.`, 'success');
-      } catch (err) {
-        console.error(err);
-        showToast('Lỗi khi lưu lên Firebase.', 'error');
-      }
-    }
-  );
-}
-
 // ============================================================================
 // 3. QUẢN LÝ TÀI KHOẢN & MỤC GỐC
 // ============================================================================
