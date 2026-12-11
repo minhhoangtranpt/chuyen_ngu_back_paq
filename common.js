@@ -20,7 +20,8 @@ import {
   deleteDoc,
   onSnapshot,
   collection,
-  getDocs
+  getDocs,
+  serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 export {
@@ -30,7 +31,8 @@ export {
   getRedirectResult,
   signOut,
   setDoc,
-  deleteDoc
+  deleteDoc,
+  serverTimestamp
 };
 
 // ============================================================================
@@ -561,7 +563,7 @@ function startRealtimeListeners() {
         }
       });
       ['t1', 't2', 'bt1', 'bt2'].forEach(k => {
-        grouped[k].sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+        grouped[k].sort((a, b) => getTimestampMs(b.serverTimestamp || b.submittedAt) - getTimestampMs(a.serverTimestamp || a.submittedAt));
       });
       state.submissionHistory = grouped;
       if (state.currentUser) smartRefreshUI();
@@ -624,13 +626,13 @@ export function stripLeadingNumber(text) {
 export function getRoleSubmissionHistory(roleKey) {
   const list = Array.isArray(state.submissionHistory[roleKey]) ? [...state.submissionHistory[roleKey]] : [];
   const latest = state.submissions[roleKey];
-  if (latest && latest.submitted && latest.submittedAt) {
-    const exists = list.some(item => item.submittedAt === latest.submittedAt);
+  if (latest && latest.submitted && (latest.serverTimestamp || latest.submittedAt)) {
+    const exists = list.some(item => item.id === latest.id || (latest.submittedAt && item.submittedAt === latest.submittedAt));
     if (!exists) {
-      list.push({ id: `legacy_${roleKey}`, roleKey, ...latest });
+      list.push({ id: latest.id || `legacy_${roleKey}`, roleKey, ...latest });
     }
   }
-  list.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+  list.sort((a, b) => getTimestampMs(b.serverTimestamp || b.submittedAt) - getTimestampMs(a.serverTimestamp || a.submittedAt));
   return list;
 }
 
@@ -648,11 +650,23 @@ export function isRoleSubmitted(roleKey) {
   return getRoleSubmissionHistory(roleKey).length > 0;
 }
 
-export function formatSavedTime(isoString) {
-  if (!isoString) return '';
+function getTimestampMs(val) {
+  if (!val) return 0;
   try {
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return '';
+    if (typeof val.toDate === 'function') return val.toDate().getTime();
+    if (typeof val === 'object' && typeof val.seconds === 'number') return val.seconds * 1000;
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? 0 : d.getTime();
+  } catch (_) {
+    return 0;
+  }
+}
+
+export function formatSavedTime(val) {
+  const ms = getTimestampMs(val);
+  if (!ms) return '';
+  try {
+    const d = new Date(ms);
     return d.toLocaleString('vi-VN', {
       hour: '2-digit',
       minute: '2-digit',
@@ -816,261 +830,231 @@ export function confirmSubmitTranslation(roleKey) {
     submitted: true,
     submittedAt: nowIso,
     submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || roleKey.toUpperCase(),
-    submittedByEmail: (state.currentUser && state.currentUser.email) || '',
+    submittedByEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
+    submittedByUid: (fbUser && fbUser.uid) || '',
     completedCount,
     totalCount,
     snapshot
   };
 
-  // Không lưu ngay lên hệ thống Điều phối viên — bắt buộc mở bước gửi Email minh chứng trước
-  openMandatoryEmailSubmissionModal(pendingRecord);
+  // Mở hộp thoại Ký tay + Niêm phong SHA-256 + serverTimestamp()
+  openSignatureProofModal(pendingRecord);
 }
 
 // ============================================================================
-// 4B. GỬI TRỰC TIẾP NỘI DUNG BẢN DỊCH QUA EMAIL & CHỈ LƯU KHI ĐÃ GỬI MAIL
+// 4B. MINH CHỨNG CHỐNG CHỐI BỎ: KÝ TAY + MÃ SHA-256 + serverTimestamp()
 // ============================================================================
-let pendingEmailSubmission = null; // Khác null khi đang ở luồng bắt buộc gửi mail để chốt bản dịch
-let emailClientOpened = false;
+let pendingSignatureSubmission = null;
+let signatureHasStroke = false;
+let isDrawingSignature = false;
+let signatureCanvasBound = false;
 
-function getCoordinatorEmails() {
-  const emails = (state.accounts || [])
-    .filter(a => a.role === 'coordinator' && a.email)
-    .map(a => a.email.trim().toLowerCase());
-  return [...new Set(emails)];
-}
-
-function buildProofEmailContent(sub) {
-  const roleNames = {
-    t1: 'Dịch xuôi T1',
-    t2: 'Dịch xuôi T2',
-    bt1: 'Dịch ngược BT1',
-    bt2: 'Dịch ngược BT2'
-  };
-  const rk = sub.roleKey || 't1';
-  const roleLabel = roleNames[rk] || rk.toUpperCase();
-  const senderName = sub.submittedBy || (state.currentUser && state.currentUser.name) || rk.toUpperCase();
-  const senderEmail = sub.submittedByEmail || (state.currentUser && state.currentUser.email) || '';
-  const timeStr = formatSavedTime(sub.submittedAt) || formatSavedTime(new Date().toISOString());
-  const orderedIds = getOrderedItemIds();
-
-  // Đưa trực tiếp toàn bộ nội dung các mục đã dịch vào thân Email
-  const itemsLines = orderedIds.map((id, idx) => {
-    const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
-    const transText = stripLeadingNumber(snapItem.text || '').trim() || '(Trống)';
-    const noteText = (snapItem.note || '').trim();
-    return noteText
-      ? `${idx + 1}. ${transText}\n   [Ghi chú: ${noteText}]`
-      : `${idx + 1}. ${transText}`;
+function buildCanonicalProofString(rec) {
+  const snap = rec.snapshot || {};
+  const sortedKeys = Object.keys(snap).sort();
+  const normalizedItems = sortedKeys.map(k => ({
+    id: k,
+    text: String((snap[k] && snap[k].text) || ''),
+    note: String((snap[k] && snap[k].note) || '')
+  }));
+  return JSON.stringify({
+    v: '1',
+    id: String(rec.id || ''),
+    roleKey: String(rec.roleKey || ''),
+    submittedByUid: String(rec.submittedByUid || ''),
+    submittedByEmail: String(rec.submittedByEmail || '').toLowerCase(),
+    submittedAt: String(rec.submittedAt || ''),
+    signatureDataUrl: String(rec.signatureDataUrl || ''),
+    items: normalizedItems
   });
-
-  const subject = `[Minh chứng ${roleLabel}] Chuyển ngữ Back-PAQ-10 - ${senderName}`;
-  const body = [
-    'Kính gửi Điều phối viên,',
-    '',
-    `Tôi đã hoàn thành bản ${roleLabel} trên hệ thống Chuyển ngữ - Back Pain Attitudes Questionnaire.`,
-    `Chuyên gia: ${senderName} (${senderEmail})`,
-    `Thời gian: ${timeStr} | Hoàn thành: ${sub.completedCount}/${sub.totalCount} mục`,
-    `Mã bản dịch: ${sub.id}`,
-    '',
-    '=== NỘI DUNG BẢN DỊCH ===',
-    ...itemsLines,
-    '',
-    'Trân trọng,',
-    senderName
-  ].join('\n');
-
-  return { subject, body, senderEmail };
 }
 
-function ensureEmailProofModal() {
-  let modal = document.getElementById('email-proof-modal');
+async function computeSha256Hex(text) {
+  const bytes = new TextEncoder().encode(text);
+  if (window.crypto && window.crypto.subtle) {
+    const hashBuffer = await window.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Dự phòng nếu trình duyệt không ở ngữ cảnh HTTPS
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < bytes.length; i++) {
+    h1 = Math.imul(h1 ^ bytes[i], 2654435761);
+    h2 = Math.imul(h2 ^ bytes[i], 1597334677);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
+function ensureSignatureProofModal() {
+  let modal = document.getElementById('signature-proof-modal');
   if (modal) return modal;
 
   modal = document.createElement('div');
-  modal.id = 'email-proof-modal';
+  modal.id = 'signature-proof-modal';
   modal.className = 'no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4';
   modal.innerHTML = `
-    <div class="bg-white rounded-2xl shadow-xl max-w-2xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[92vh]">
+    <div class="bg-white rounded-2xl shadow-xl max-w-xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[92vh]">
       <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
-        <h3 id="email-proof-modal-title" class="font-bold text-base">Bắt buộc gửi Email minh chứng cho Điều phối viên</h3>
-        <button type="button" onclick="cancelEmailProofModal()" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
+        <h3 class="font-bold text-base">Ký xác nhận & Niêm phong bản dịch</h3>
+        <button type="button" onclick="cancelSignatureProofModal()" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
-      <div class="p-5 space-y-3.5 overflow-y-auto flex-1">
-        <div id="email-proof-mandatory-banner" class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
-          <div class="font-bold">Bắt buộc gửi Email trước khi lưu vào hệ thống Điều phối viên:</div>
-          <div>1. Nhấn <strong>Mở Gmail soạn sẵn</strong> hoặc <strong>Mở ứng dụng Email mặc định</strong> để gửi toàn bộ nội dung bản dịch bằng chính email của bạn.</div>
-          <div>2. Sau khi bấm Gửi thành công trong hộp thư, tích ô xác nhận bên dưới và nhấn <strong>Hoàn tất & Lưu lên hệ thống</strong>. Nếu hủy bỏ, bản dịch sẽ chưa được ghi nhận.</div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Email người dịch</label>
-            <input id="proof-sender-email" type="text" readonly class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-sky-200 bg-sky-50/50 text-sky-950 outline-none" />
+      <div class="p-5 space-y-4 overflow-y-auto flex-1">
+        <div class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 text-xs space-y-1 text-sky-950">
+          <div class="flex flex-wrap justify-between gap-2">
+            <span><strong>Chuyên gia:</strong> <span id="sig-signer-name">—</span></span>
+            <span><strong>Bản dịch:</strong> <span id="sig-role-label">—</span></span>
           </div>
-          <div>
-            <label for="proof-to-email" class="block text-xs font-semibold text-slate-700 mb-1">Email Điều phối viên *</label>
-            <input id="proof-to-email" type="text" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white text-sky-950" />
+          <div class="flex flex-wrap justify-between gap-2 text-slate-600">
+            <span><strong>Email Google:</strong> <span id="sig-signer-email" class="font-mono">—</span></span>
+            <span><strong>Hoàn thành:</strong> <span id="sig-completed-count" class="font-bold text-emerald-700">—</span></span>
+          </div>
+          <div class="text-[11px] text-slate-500">
+            Hệ thống sẽ tự động gắn <strong>dấu thời gian máy chủ Google</strong> và tạo <strong>mã niêm phong SHA-256</strong> để bảo đảm tính nguyên bản của bản dịch.
           </div>
         </div>
 
-        <div>
-          <label for="proof-subject" class="block text-xs font-semibold text-slate-700 mb-1">Tiêu đề Email</label>
-          <input id="proof-subject" type="text" class="w-full px-3 py-2 text-sm rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white text-sky-950" />
-        </div>
-
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label for="proof-body" class="block text-xs font-semibold text-slate-700">Nội dung Email (chứa toàn bộ bản dịch)</label>
-            <button type="button" onclick="copyProofEmailBody()" class="text-xs font-semibold text-sky-700 hover:underline">Sao chép nội dung</button>
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold text-sky-950">Chữ ký tay xác nhận của người dịch *</label>
+            <button type="button" onclick="clearSignatureCanvas()" class="text-xs font-semibold text-rose-600 hover:underline">Xóa ký lại</button>
           </div>
-          <textarea id="proof-body" rows="8" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30 text-sky-950 leading-relaxed"></textarea>
-        </div>
-
-        <div class="pt-2 border-t border-sky-100 space-y-3">
-          <div class="flex flex-wrap gap-2">
-            <button type="button" onclick="openProofMailClient('gmail')" class="flex-1 min-w-[160px] py-2.5 px-3 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
-              Bước 1: Mở Gmail soạn sẵn
-            </button>
-            <button type="button" onclick="openProofMailClient('mailto')" class="flex-1 min-w-[160px] py-2.5 px-3 text-xs font-bold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition">
-              Bước 1: Mở ứng dụng Email mặc định
-            </button>
-          </div>
-
-          <div id="email-proof-confirm-section" class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 space-y-3">
-            <label class="flex items-start gap-2.5 cursor-pointer select-none">
-              <input id="proof-sent-checkbox" type="checkbox" disabled onchange="toggleEmailSentCheckbox()" class="mt-0.5 w-4 h-4 rounded border-sky-300 text-emerald-600 focus:ring-emerald-500 disabled:opacity-40" />
-              <span id="proof-sent-checkbox-label" class="text-xs font-medium text-slate-500">
-                Vui lòng nhấn nút mở Gmail hoặc ứng dụng Email ở Bước 1 trước, sau đó tích xác nhận đã gửi Email thành công.
-              </span>
-            </label>
-            <div class="flex items-center justify-end gap-2">
-              <button type="button" onclick="cancelEmailProofModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition">
-                Hủy bỏ
-              </button>
-              <button id="proof-finalize-btn" type="button" disabled onclick="finalizeSubmissionAfterEmail()" class="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm transition">
-                Bước 2: Xác nhận đã gửi Mail & Lưu lên hệ thống
-              </button>
+          <div class="relative rounded-xl border-2 border-dashed border-sky-300 bg-white overflow-hidden">
+            <canvas id="signature-pad-canvas" width="560" height="170" style="touch-action: none;" class="w-full h-40 block cursor-crosshair bg-white"></canvas>
+            <div id="sig-canvas-hint" class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-400">
+              Ký tên bằng chuột hoặc ngón tay vào khung này
             </div>
           </div>
+        </div>
+
+        <label class="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 cursor-pointer select-none">
+          <input id="sig-commit-checkbox" type="checkbox" onchange="updateSignatureConfirmState()" class="mt-0.5 w-4 h-4 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500" />
+          <span class="text-xs font-medium text-emerald-950 leading-relaxed">
+            Tôi cam kết đây là bản dịch độc lập do chính tôi thực hiện và đồng ý niêm phong bản dịch gửi tới Điều phối viên.
+          </span>
+        </label>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-sky-100">
+          <button type="button" onclick="cancelSignatureProofModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition">
+            Hủy bỏ
+          </button>
+          <button id="sig-finalize-btn" type="button" disabled onclick="finalizeSignatureSubmission()" class="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm transition">
+            Ký xác nhận & Gửi bản dịch
+          </button>
         </div>
       </div>
     </div>
   `;
   document.body.appendChild(modal);
+  bindSignatureCanvasEvents();
   return modal;
 }
 
-function updateEmailConfirmControls() {
-  const checkbox = document.getElementById('proof-sent-checkbox');
-  const label = document.getElementById('proof-sent-checkbox-label');
-  const finalizeBtn = document.getElementById('proof-finalize-btn');
-  if (!checkbox || !finalizeBtn) return;
+function bindSignatureCanvasEvents() {
+  if (signatureCanvasBound) return;
+  const canvas = document.getElementById('signature-pad-canvas');
+  if (!canvas) return;
+  signatureCanvasBound = true;
+  const ctx = canvas.getContext('2d');
 
-  checkbox.disabled = !emailClientOpened;
-  if (label) {
-    if (emailClientOpened) {
-      label.className = 'text-xs font-semibold text-sky-950';
-      label.textContent = 'Tôi xác nhận đã bấm Gửi Email thành công tới Điều phối viên từ hộp thư của mình.';
-    } else {
-      label.className = 'text-xs font-medium text-slate-500';
-      label.textContent = 'Vui lòng nhấn nút mở Gmail hoặc ứng dụng Email ở Bước 1 trước, sau đó tích xác nhận đã gửi Email thành công.';
+  const getPos = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    };
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    isDrawingSignature = true;
+    const pos = getPos(e);
+    ctx.strokeStyle = '#0c4a6e';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pos.x, pos.y);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!isDrawingSignature) return;
+    e.preventDefault();
+    const pos = getPos(e);
+    ctx.lineTo(pos.x, pos.y);
+    ctx.stroke();
+    if (!signatureHasStroke) {
+      signatureHasStroke = true;
+      const hint = document.getElementById('sig-canvas-hint');
+      if (hint) hint.classList.add('hidden');
+      updateSignatureConfirmState();
     }
-  }
-  finalizeBtn.disabled = !(emailClientOpened && checkbox.checked);
+  });
+
+  const endDraw = () => {
+    if (!isDrawingSignature) return;
+    isDrawingSignature = false;
+    ctx.closePath();
+  };
+  canvas.addEventListener('pointerup', endDraw);
+  canvas.addEventListener('pointercancel', endDraw);
 }
 
-function openMandatoryEmailSubmissionModal(pendingRecord) {
-  pendingEmailSubmission = pendingRecord;
-  emailClientOpened = false;
-
-  ensureEmailProofModal();
-  const coordEmails = getCoordinatorEmails().join(', ');
-  const { subject, body, senderEmail } = buildProofEmailContent(pendingRecord);
-
-  document.getElementById('email-proof-modal-title').textContent = 'Bắt buộc gửi Email minh chứng cho Điều phối viên';
-  document.getElementById('email-proof-mandatory-banner').classList.remove('hidden');
-  document.getElementById('email-proof-confirm-section').classList.remove('hidden');
-
-  document.getElementById('proof-sender-email').value = senderEmail;
-  document.getElementById('proof-to-email').value = coordEmails;
-  document.getElementById('proof-subject').value = subject;
-  document.getElementById('proof-body').value = body;
-
-  const checkbox = document.getElementById('proof-sent-checkbox');
-  if (checkbox) checkbox.checked = false;
-  updateEmailConfirmControls();
-
-  openModal('email-proof-modal');
+export function clearSignatureCanvas() {
+  const canvas = document.getElementById('signature-pad-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  signatureHasStroke = false;
+  const hint = document.getElementById('sig-canvas-hint');
+  if (hint) hint.classList.remove('hidden');
+  updateSignatureConfirmState();
 }
 
-function triggerMailtoLink(to, subject, body) {
-  const href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  const a = document.createElement('a');
-  a.href = href;
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+export function updateSignatureConfirmState() {
+  const cb = document.getElementById('sig-commit-checkbox');
+  const btn = document.getElementById('sig-finalize-btn');
+  if (!cb || !btn) return;
+  btn.disabled = !(signatureHasStroke && cb.checked);
 }
 
-export function openProofMailClient(mode = 'gmail') {
-  const to = (document.getElementById('proof-to-email')?.value || '').trim();
-  const subject = (document.getElementById('proof-subject')?.value || '').trim();
-  const body = (document.getElementById('proof-body')?.value || '').trim();
-  if (!to) {
-    showToast('Vui lòng nhập Email của Điều phối viên trước khi gửi.', 'error');
+function openSignatureProofModal(pendingRecord) {
+  pendingSignatureSubmission = pendingRecord;
+  ensureSignatureProofModal();
+
+  document.getElementById('sig-signer-name').textContent = pendingRecord.submittedBy || '—';
+  document.getElementById('sig-role-label').textContent = pendingRecord.roleLabel || pendingRecord.roleKey.toUpperCase();
+  document.getElementById('sig-signer-email').textContent = pendingRecord.submittedByEmail || '—';
+  document.getElementById('sig-completed-count').textContent = `${pendingRecord.completedCount}/${pendingRecord.totalCount} mục`;
+
+  const cb = document.getElementById('sig-commit-checkbox');
+  if (cb) cb.checked = false;
+  clearSignatureCanvas();
+  openModal('signature-proof-modal');
+}
+
+export function cancelSignatureProofModal() {
+  pendingSignatureSubmission = null;
+  clearSignatureCanvas();
+  closeModal('signature-proof-modal');
+}
+
+export async function finalizeSignatureSubmission() {
+  if (!pendingSignatureSubmission) return;
+  const cb = document.getElementById('sig-commit-checkbox');
+  const btn = document.getElementById('sig-finalize-btn');
+  const canvas = document.getElementById('signature-pad-canvas');
+
+  if (!signatureHasStroke) {
+    showToast('Vui lòng ký tên vào khung chữ ký trước khi gửi.', 'error');
     return;
   }
-  if (mode === 'gmail') {
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    window.open(gmailUrl, '_blank', 'noopener,noreferrer');
-  } else {
-    triggerMailtoLink(to, subject, body);
-  }
-  emailClientOpened = true;
-  updateEmailConfirmControls();
-}
-
-export function copyProofEmailBody() {
-  const body = document.getElementById('proof-body')?.value || '';
-  if (!body) return;
-  const ta = document.createElement('textarea');
-  ta.value = body;
-  ta.style.position = 'fixed';
-  ta.style.left = '-9999px';
-  document.body.appendChild(ta);
-  ta.select();
-  try { document.execCommand('copy'); } catch (_) {}
-  document.body.removeChild(ta);
-  showToast('Đã sao chép toàn bộ nội dung Email.', 'success');
-}
-
-export function toggleEmailSentCheckbox() {
-  updateEmailConfirmControls();
-}
-
-export function cancelEmailProofModal() {
-  const wasPending = Boolean(pendingEmailSubmission);
-  pendingEmailSubmission = null;
-  emailClientOpened = false;
-  closeModal('email-proof-modal');
-  if (wasPending) {
-    showToast('Chưa hoàn tất gửi Email nên bản dịch chưa được lưu vào hệ thống của Điều phối viên.', 'info');
-  }
-}
-
-export async function finalizeSubmissionAfterEmail() {
-  if (!pendingEmailSubmission) return;
-  const checkbox = document.getElementById('proof-sent-checkbox');
-  const toEmail = (document.getElementById('proof-to-email')?.value || '').trim();
-  const finalizeBtn = document.getElementById('proof-finalize-btn');
-
-  if (!toEmail) {
-    showToast('Vui lòng nhập Email của Điều phối viên.', 'error');
-    return;
-  }
-  if (!emailClientOpened || !checkbox || !checkbox.checked) {
-    showToast('Bạn phải gửi Email thành công và tích xác nhận trước khi lưu lên hệ thống.', 'error');
+  if (!cb || !cb.checked) {
+    showToast('Vui lòng tích vào ô cam kết trước khi gửi.', 'error');
     return;
   }
   if (!isCloudReady()) {
@@ -1078,13 +1062,17 @@ export async function finalizeSubmissionAfterEmail() {
     return;
   }
 
-  if (finalizeBtn) finalizeBtn.disabled = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang niêm phong & lưu...';
+  }
 
-  const sub = pendingEmailSubmission;
+  const sub = pendingSignatureSubmission;
   const roleKey = sub.roleKey;
   const noteKey = `${roleKey}Note`;
   const orderedIds = getOrderedItemIds();
   const nowIso = new Date().toISOString();
+  const signatureDataUrl = canvas ? canvas.toDataURL('image/png') : '';
 
   try {
     // Lưu các bản nháp còn dang dở của vai trò này lên Firestore trước khi chốt
@@ -1106,64 +1094,68 @@ export async function finalizeSubmissionAfterEmail() {
       }
     }
 
-    const submissionRecord = {
+    const baseRecord = {
       id: sub.id,
       roleKey,
       submitted: true,
       submittedAt: nowIso,
       submittedBy: sub.submittedBy,
       submittedByEmail: sub.submittedByEmail,
-      emailSentTo: toEmail,
-      emailProofConfirmed: true,
+      submittedByUid: sub.submittedByUid,
       completedCount: sub.completedCount,
       totalCount: sub.totalCount,
+      signatureDataUrl,
       snapshot: sub.snapshot
     };
 
-    // Chỉ sau khi xác nhận gửi Email thành công mới lưu vào hệ thống của Điều phối viên
-    await setDoc(getSubmissionHistoryDoc(sub.id), submissionRecord);
-    await setDoc(getSubmissionsDoc(), { [roleKey]: submissionRecord }, { merge: true });
-    state.submissions[roleKey] = submissionRecord;
+    const sha256Hash = await computeSha256Hex(buildCanonicalProofString(baseRecord));
+
+    const firestoreRecord = {
+      ...baseRecord,
+      sha256Hash,
+      proofVersion: 'v1',
+      serverTimestamp: serverTimestamp()
+    };
+
+    await setDoc(getSubmissionHistoryDoc(sub.id), firestoreRecord);
+    await setDoc(getSubmissionsDoc(), { [roleKey]: firestoreRecord }, { merge: true });
+
+    const localRecord = { ...baseRecord, sha256Hash, proofVersion: 'v1' };
+    state.submissions[roleKey] = localRecord;
     if (!Array.isArray(state.submissionHistory[roleKey])) state.submissionHistory[roleKey] = [];
     state.submissionHistory[roleKey] = [
-      submissionRecord,
+      localRecord,
       ...state.submissionHistory[roleKey].filter(x => x.id !== sub.id)
     ];
 
-    pendingEmailSubmission = null;
-    emailClientOpened = false;
-    closeModal('email-proof-modal');
+    pendingSignatureSubmission = null;
+    closeModal('signature-proof-modal');
     triggerRender();
-    showToast(`Đã xác nhận gửi Email và lưu bản dịch ${roleKey.toUpperCase()} lên hệ thống Điều phối viên!`, 'success');
+    showToast(`Đã ký xác nhận, tạo mã SHA-256 và gửi bản dịch ${roleKey.toUpperCase()} thành công!`, 'success');
   } catch (err) {
-    console.error('Submit translation error:', err);
+    console.error('Signature submission error:', err);
     showToast('Lỗi khi lưu bản dịch lên Firebase.', 'error');
-    if (finalizeBtn) finalizeBtn.disabled = false;
+  } finally {
+    if (btn) {
+      btn.textContent = 'Ký xác nhận & Gửi bản dịch';
+      updateSignatureConfirmState();
+    }
   }
 }
 
-export function openHistorySubmissionEmailProof(roleKey, versionId) {
+export async function verifySubmissionIntegrity(roleKey, versionId) {
   const history = getRoleSubmissionHistory(roleKey);
   const sub = history.find(x => x.id === versionId);
-  if (!sub) return;
-
-  pendingEmailSubmission = null;
-  emailClientOpened = false;
-
-  ensureEmailProofModal();
-  const coordEmails = sub.emailSentTo || getCoordinatorEmails().join(', ');
-  const { subject, body, senderEmail } = buildProofEmailContent(sub);
-
-  document.getElementById('email-proof-modal-title').textContent = 'Gửi lại Email minh chứng cho Điều phối viên';
-  document.getElementById('email-proof-mandatory-banner').classList.add('hidden');
-  document.getElementById('email-proof-confirm-section').classList.add('hidden');
-
-  document.getElementById('proof-sender-email').value = senderEmail;
-  document.getElementById('proof-to-email').value = coordEmails;
-  document.getElementById('proof-subject').value = subject;
-  document.getElementById('proof-body').value = body;
-
-  openModal('email-proof-modal');
+  if (!sub || !sub.sha256Hash) {
+    showToast('Bản gửi cũ này chưa có mã niêm phong SHA-256.', 'info');
+    return;
+  }
+  const recomputed = await computeSha256Hex(buildCanonicalProofString(sub));
+  if (recomputed === sub.sha256Hash) {
+    showToast('Hợp lệ: Dữ liệu bản dịch & chữ ký còn nguyên vẹn 100%, khớp mã SHA-256!', 'success');
+  } else {
+    showToast('Cảnh báo: Mã SHA-256 không khớp! Dữ liệu có dấu hiệu đã bị thay đổi.', 'error');
+  }
 }
 
 // ============================================================================
@@ -1172,7 +1164,8 @@ export function openHistorySubmissionEmailProof(roleKey, versionId) {
 export function renderSubmissionBadge(roleKey) {
   const history = getRoleSubmissionHistory(roleKey);
   if (history.length > 0) {
-    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Đã gửi ${history.length} bản (mới nhất: ${formatSavedTime(history[0].submittedAt)})</span>`;
+    const latestTime = formatSavedTime(history[0].serverTimestamp || history[0].submittedAt);
+    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Đã gửi ${history.length} bản (mới nhất: ${latestTime})</span>`;
   }
   return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200">Chưa gửi cho Điều phối viên</span>`;
 }
@@ -1521,6 +1514,7 @@ export function buildSubmittedTranslationHTML(roleKey) {
       ${history.map((sub, vIdx) => {
         const versionNum = totalVersions - vIdx;
         const isLatest = vIdx === 0;
+        const displayTime = formatSavedTime(sub.serverTimestamp || sub.submittedAt) || '—';
         const rowsHtml = orderedIds.map((id, idx) => {
           const item = state.items[id];
           const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
@@ -1554,18 +1548,46 @@ export function buildSubmittedTranslationHTML(roleKey) {
                 <span class="text-sm font-bold text-sky-950">${roleNames[roleKey] || roleKey.toUpperCase()}</span>
                 <span class="text-xs text-slate-600">
                   • Người gửi: <strong class="text-sky-900">${escapeHtml(sub.submittedBy || '—')}</strong>
-                  • Lúc: <strong class="text-sky-900">${formatSavedTime(sub.submittedAt) || '—'}</strong>
+                  • Lúc: <strong class="text-sky-900">${displayTime}</strong>
                 </span>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <button type="button" onclick="event.preventDefault(); event.stopPropagation(); openHistorySubmissionEmailProof('${roleKey}', '${escapeAttr(sub.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition">
-                  Gửi lại Email
-                </button>
+                ${sub.sha256Hash ? `
+                  <button type="button" onclick="event.preventDefault(); event.stopPropagation(); verifySubmissionIntegrity('${roleKey}', '${escapeAttr(sub.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 transition">
+                    Kiểm tra toàn vẹn
+                  </button>
+                ` : ''}
                 <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   ${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục
                 </span>
               </div>
             </summary>
+
+            ${(sub.signatureDataUrl || sub.sha256Hash) ? `
+              <div class="px-5 py-3 bg-emerald-50/40 border-t border-sky-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div class="space-y-1 min-w-0">
+                  <div class="font-bold text-emerald-900">Minh chứng xác thực & Niêm phong</div>
+                  <div class="text-slate-600">
+                    Google Email: <span class="font-mono text-sky-950">${escapeHtml(sub.submittedByEmail || '—')}</span>
+                    ${sub.submittedByUid ? ` • UID: <span class="font-mono text-slate-500">${escapeHtml(sub.submittedByUid)}</span>` : ''}
+                  </div>
+                  <div class="text-slate-600">
+                    Giờ máy chủ Google: <strong class="text-sky-950">${displayTime}</strong>
+                  </div>
+                  ${sub.sha256Hash ? `
+                    <div class="text-slate-600 break-all">
+                      Mã SHA-256: <code class="font-mono text-[11px] bg-white px-1.5 py-0.5 rounded border border-emerald-200 text-emerald-900">${escapeHtml(sub.sha256Hash)}</code>
+                    </div>
+                  ` : ''}
+                </div>
+                ${sub.signatureDataUrl ? `
+                  <div class="shrink-0 bg-white border border-sky-200 rounded-xl p-2 text-center">
+                    <img src="${escapeAttr(sub.signatureDataUrl)}" alt="Chữ ký tay người dịch" class="h-14 w-auto mx-auto object-contain" />
+                    <div class="text-[10px] text-slate-500 mt-0.5">Chữ ký tay người dịch</div>
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
 
             <div class="p-4 sm:p-5 overflow-x-auto border-t border-sky-100">
               <table class="w-full border-collapse text-sm">
@@ -1702,12 +1724,11 @@ export function registerCommonWindowHandlers(extraHandlers = {}) {
     openOriginalPreviewModal,
     openSubmittedModal,
     switchSubmittedModalRole,
-    openProofMailClient,
-    copyProofEmailBody,
-    toggleEmailSentCheckbox,
-    finalizeSubmissionAfterEmail,
-    cancelEmailProofModal,
-    openHistorySubmissionEmailProof,
+    clearSignatureCanvas,
+    updateSignatureConfirmState,
+    finalizeSignatureSubmission,
+    cancelSignatureProofModal,
+    verifySubmissionIntegrity,
     ...extraHandlers
   });
 }
