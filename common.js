@@ -6,7 +6,10 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import {
   getAuth,
-  signInWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
@@ -20,7 +23,15 @@ import {
   getDocs
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-export { signInWithEmailAndPassword, signOut, setDoc, deleteDoc };
+export {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut,
+  setDoc,
+  deleteDoc
+};
 
 // ============================================================================
 // 1. CẤU HÌNH FIREBASE (DỰ ÁN: chuyen-ngu-back-paq)
@@ -132,9 +143,7 @@ let currentPageKey = 'login';
 let currentRenderCallback = () => {};
 let currentSubmittedModalRole = 't1';
 let currentSubmittedModalAllowSwitch = false;
-let autoLoginPending = false;
 
-export function setAutoLoginPending(val) { autoLoginPending = Boolean(val); }
 export function getAuthInstance() { return auth; }
 export function getDb() { return db; }
 export function getFbUser() { return fbUser; }
@@ -311,7 +320,7 @@ export function initPageAuth(pageKey, renderCallback) {
 
     let resolvedFirstAuth = false;
     const fallbackTimer = setTimeout(() => {
-      if (!resolvedFirstAuth && !autoLoginPending) {
+      if (!resolvedFirstAuth) {
         if (currentPageKey === 'login') showLoginScreen();
         else showLoadErrorOnSubpage('Kết nối Firebase bị quá thời gian. Vui lòng kiểm tra mạng và thử lại.');
       }
@@ -320,11 +329,6 @@ export function initPageAuth(pageKey, renderCallback) {
     onAuthStateChanged(auth, async (user) => {
       resolvedFirstAuth = true;
       clearTimeout(fallbackTimer);
-
-      // Nếu trang đăng nhập đang xử lý link tự động đăng nhập, tạm dừng điều hướng tự động
-      if (currentPageKey === 'login' && autoLoginPending) {
-        return;
-      }
 
       // Chặn đăng nhập ẩn danh
       if (user && user.isAnonymous) {
@@ -386,10 +390,19 @@ async function resolveUserProfileAndRoute(user) {
     a => a.id === user.uid || (a.email && a.email.trim().toLowerCase() === emailLower)
   );
 
+  // Ghi nhận UID Google xác thực vào hồ sơ tài khoản (nếu chưa có)
+  if (matched && !matched.authUid) {
+    matched = { ...matched, authUid: user.uid };
+    try {
+      await setDoc(getAccountDoc(matched.id), { authUid: user.uid }, { merge: true });
+    } catch (_) {}
+  }
+
   // Tài khoản đầu tiên đăng nhập khi hệ thống chưa có tài khoản nào sẽ là Điều phối viên
   if (!matched && allAccounts.length === 0) {
     matched = {
       id: user.uid,
+      authUid: user.uid,
       email: emailLower,
       role: 'coordinator',
       name: user.displayName || emailLower.split('@')[0] || 'Điều phối viên',
@@ -1706,10 +1719,4 @@ export function bootPage(pageKey, renderCallback) {
   } else {
     start();
   }
-}
-
-export async function completeAutoLoginRouting(user) {
-  fbUser = user;
-  autoLoginPending = false;
-  await resolveUserProfileAndRoute(user);
 }
