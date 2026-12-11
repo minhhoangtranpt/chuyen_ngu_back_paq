@@ -786,97 +786,38 @@ export function confirmSubmitTranslation(roleKey) {
     bt2: 'Dịch ngược BT2'
   };
 
-  openConfirmDialog(
-    `Xác nhận gửi bản ${labelMap[roleKey]}`,
-    `Bạn có chắc chắn muốn gửi toàn bộ bản dịch ${roleKey.toUpperCase()} (${completedCount}/${totalCount} mục đã hoàn thành) cho Điều phối viên?\nSau khi xác nhận, hệ thống sẽ lưu bản dịch lên Firebase, tự động tải tệp PDF minh chứng và mở cửa sổ gửi Email cho Điều phối viên bằng chính email của bạn.`,
-    async () => {
-      try {
-        const nowIso = new Date().toISOString();
-        const snapshot = {};
-
-        for (const id of orderedIds) {
-          const textVal = getItemFieldValue(id, roleKey);
-          const noteVal = getItemFieldValue(id, noteKey);
-
-          if (state.itemDrafts[id] && (roleKey in state.itemDrafts[id] || noteKey in state.itemDrafts[id])) {
-            const patch = {
-              [roleKey]: textVal,
-              [noteKey]: noteVal,
-              [`${roleKey}UpdatedAt`]: nowIso
-            };
-            await setDoc(getItemDoc(id), patch, { merge: true });
-            Object.assign(state.items[id], patch);
-            delete state.itemDrafts[id][roleKey];
-            delete state.itemDrafts[id][noteKey];
-            if (Object.keys(state.itemDrafts[id]).length === 0) {
-              delete state.itemDrafts[id];
-            }
-          }
-
-          snapshot[id] = {
-            text: textVal || '',
-            note: noteVal || ''
-          };
-        }
-
-        const versionId = `${roleKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        const submissionRecord = {
-          id: versionId,
-          roleKey,
-          submitted: true,
-          submittedAt: nowIso,
-          submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || roleKey.toUpperCase(),
-          submittedByEmail: (state.currentUser && state.currentUser.email) || '',
-          completedCount,
-          totalCount,
-          snapshot
-        };
-
-        // Lưu thêm một bản ghi lịch sử mới (không ghi đè hay xóa các bản đã gửi trước đó)
-        await setDoc(getSubmissionHistoryDoc(versionId), submissionRecord);
-        await setDoc(getSubmissionsDoc(), { [roleKey]: submissionRecord }, { merge: true });
-        state.submissions[roleKey] = submissionRecord;
-        if (!Array.isArray(state.submissionHistory[roleKey])) state.submissionHistory[roleKey] = [];
-        state.submissionHistory[roleKey] = [
-          submissionRecord,
-          ...state.submissionHistory[roleKey].filter(x => x.id !== versionId)
-        ];
-        triggerRender();
-        showToast(`Đã gửi bản dịch ${roleKey.toUpperCase()} lên hệ thống. Đang tạo tệp PDF minh chứng...`, 'success');
-
-        // Đồng thời xuất PDF minh chứng và mở hộp thoại gửi Email tới Điều phối viên
-        await handlePdfAndEmailProof(submissionRecord, true);
-      } catch (err) {
-        console.error('Submit translation error:', err);
-        showToast('Lỗi khi gửi bản dịch lên Firebase.', 'error');
-      }
-    }
-  );
-}
-
-// ============================================================================
-// 4B. XUẤT PDF MINH CHỨNG & GỬI EMAIL TỚI ĐIỀU PHỐI VIÊN
-// ============================================================================
-let lastProofSubmissionRecord = null;
-let lastProofPdfFilename = '';
-
-function loadHtml2PdfScript() {
-  if (typeof window.html2pdf === 'function') return Promise.resolve(window.html2pdf);
-  return new Promise((resolve, reject) => {
-    const existing = document.getElementById('html2pdf-cdn-script');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(window.html2pdf));
-      existing.addEventListener('error', reject);
-      return;
-    }
-    const script = document.createElement('script');
-    script.id = 'html2pdf-cdn-script';
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
-    script.onload = () => resolve(window.html2pdf);
-    script.onerror = () => reject(new Error('Không thể tải thư viện tạo PDF.'));
-    document.head.appendChild(script);
+  const nowIso = new Date().toISOString();
+  const snapshot = {};
+  orderedIds.forEach(id => {
+    snapshot[id] = {
+      text: getItemFieldValue(id, roleKey) || '',
+      note: getItemFieldValue(id, noteKey) || ''
+    };
   });
+
+  const versionId = `${roleKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const pendingRecord = {
+    id: versionId,
+    roleKey,
+    roleLabel: labelMap[roleKey] || roleKey.toUpperCase(),
+    submitted: true,
+    submittedAt: nowIso,
+    submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || roleKey.toUpperCase(),
+    submittedByEmail: (state.currentUser && state.currentUser.email) || '',
+    completedCount,
+    totalCount,
+    snapshot
+  };
+
+  // Không lưu ngay lên hệ thống Điều phối viên — bắt buộc mở bước gửi Email minh chứng trước
+  openMandatoryEmailSubmissionModal(pendingRecord);
 }
+
+// ============================================================================
+// 4B. GỬI TRỰC TIẾP NỘI DUNG BẢN DỊCH QUA EMAIL & CHỈ LƯU KHI ĐÃ GỬI MAIL
+// ============================================================================
+let pendingEmailSubmission = null; // Khác null khi đang ở luồng bắt buộc gửi mail để chốt bản dịch
+let emailClientOpened = false;
 
 function getCoordinatorEmails() {
   const emails = (state.accounts || [])
@@ -885,21 +826,7 @@ function getCoordinatorEmails() {
   return [...new Set(emails)];
 }
 
-function buildPdfFilename(sub) {
-  const rk = (sub.roleKey || 'TRANSLATION').toUpperCase();
-  const d = sub.submittedAt ? new Date(sub.submittedAt) : new Date();
-  const stamp = [
-    d.getFullYear(),
-    String(d.getMonth() + 1).padStart(2, '0'),
-    String(d.getDate()).padStart(2, '0'),
-    '_',
-    String(d.getHours()).padStart(2, '0'),
-    String(d.getMinutes()).padStart(2, '0')
-  ].join('');
-  return `MinhChung_BanDich_${rk}_${stamp}.pdf`;
-}
-
-function buildSubmissionPdfHtml(sub) {
+function buildProofEmailContent(sub) {
   const roleNames = {
     t1: 'Dịch xuôi T1',
     t2: 'Dịch xuôi T2',
@@ -907,133 +834,33 @@ function buildSubmissionPdfHtml(sub) {
     bt2: 'Dịch ngược BT2'
   };
   const rk = sub.roleKey || 't1';
-  const isBack = rk === 'bt1' || rk === 'bt2';
-  const orderedIds = getOrderedItemIds();
-  const translatorEmail = sub.submittedByEmail || (state.currentUser && state.currentUser.email) || '';
-  const coordEmails = getCoordinatorEmails().join(', ');
-
-  const rowsHtml = orderedIds.map((id, idx) => {
-    const item = state.items[id];
-    const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
-    const refText = isBack
-      ? (item && item.t12 ? escapeHtml(stripLeadingNumber(item.t12)) : 'Trống')
-      : (item && item.source ? escapeHtml(stripLeadingNumber(item.source)) : 'Trống');
-    const transText = snapItem.text ? escapeHtml(stripLeadingNumber(snapItem.text)) : 'Trống';
-    const noteText = snapItem.note ? escapeHtml(snapItem.note) : '—';
-
-    return `
-      <tr style="page-break-inside: avoid;">
-        <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: center; font-weight: 700; width: 42px; vertical-align: top;">${idx + 1}</td>
-        <td style="border: 1px solid #cbd5e1; padding: 6px 8px; width: 34%; vertical-align: top; white-space: pre-wrap;">${refText}</td>
-        <td style="border: 1px solid #cbd5e1; padding: 6px 8px; width: 38%; font-weight: 600; vertical-align: top; white-space: pre-wrap;">${transText}</td>
-        <td style="border: 1px solid #cbd5e1; padding: 6px 8px; font-size: 11px; color: #475569; vertical-align: top; white-space: pre-wrap;">${noteText}</td>
-      </tr>
-    `;
-  }).join('');
-
-  return `
-    <div style="font-family: Inter, Arial, sans-serif; color: #0f172a; font-size: 12px; line-height: 1.45; padding: 8px;">
-      <div style="border-bottom: 2px solid #0284c7; padding-bottom: 10px; margin-bottom: 12px;">
-        <div style="font-size: 16px; font-weight: 800; color: #0c4a6e; text-transform: uppercase;">
-          Minh chứng Bản dịch — Back Pain Attitudes Questionnaire
-        </div>
-        <div style="font-size: 13px; font-weight: 700; color: #0369a1; margin-top: 3px;">
-          ${roleNames[rk] || rk.toUpperCase()}
-        </div>
-      </div>
-
-      <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 11.5px; background: #f8fafc;">
-        <tr>
-          <td style="border: 1px solid #e2e8f0; padding: 6px 8px; width: 50%;"><strong>Người dịch:</strong> ${escapeHtml(sub.submittedBy || '—')}</td>
-          <td style="border: 1px solid #e2e8f0; padding: 6px 8px; width: 50%;"><strong>Email người dịch:</strong> ${escapeHtml(translatorEmail || '—')}</td>
-        </tr>
-        <tr>
-          <td style="border: 1px solid #e2e8f0; padding: 6px 8px;"><strong>Thời gian gửi:</strong> ${formatSavedTime(sub.submittedAt) || '—'}</td>
-          <td style="border: 1px solid #e2e8f0; padding: 6px 8px;"><strong>Số mục hoàn thành:</strong> ${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length}</td>
-        </tr>
-        <tr>
-          <td style="border: 1px solid #e2e8f0; padding: 6px 8px;"><strong>Mã minh chứng:</strong> ${escapeHtml(sub.id || '—')}</td>
-          <td style="border: 1px solid #e2e8f0; padding: 6px 8px;"><strong>Email Điều phối viên:</strong> ${escapeHtml(coordEmails || '—')}</td>
-        </tr>
-      </table>
-
-      <table style="width: 100%; border-collapse: collapse; font-size: 11.5px;">
-        <thead>
-          <tr style="background-color: #e0f2fe; color: #0c4a6e;">
-            <th style="border: 1px solid #94a3b8; padding: 7px 6px; text-align: center; width: 42px;">STT</th>
-            <th style="border: 1px solid #94a3b8; padding: 7px 8px; text-align: left;">${isBack ? 'Bản Tiếng Việt T-12' : 'Bản gốc Tiếng Anh'}</th>
-            <th style="border: 1px solid #94a3b8; padding: 7px 8px; text-align: left;">${isBack ? `Bản dịch ngược ${rk.toUpperCase()}` : `Bản dịch ${rk.toUpperCase()}`}</th>
-            <th style="border: 1px solid #94a3b8; padding: 7px 8px; text-align: left;">Ghi chú</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
-    </div>
-  `;
-}
-
-export async function downloadSubmissionPdf(sub) {
-  if (!sub) return '';
-  const filename = buildPdfFilename(sub);
-  try {
-    const html2pdfLib = await loadHtml2PdfScript();
-    const wrapper = document.createElement('div');
-    wrapper.style.position = 'fixed';
-    wrapper.style.left = '-99999px';
-    wrapper.style.top = '0';
-    wrapper.style.width = '780px';
-    wrapper.style.background = '#ffffff';
-    wrapper.innerHTML = buildSubmissionPdfHtml(sub);
-    document.body.appendChild(wrapper);
-
-    await html2pdfLib()
-      .set({
-        margin: [10, 10, 10, 10],
-        filename,
-        image: { type: 'jpeg', quality: 0.96 },
-        html2canvas: { scale: 2, useCORS: true, logging: false },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-        pagebreak: { mode: ['css', 'legacy'] }
-      })
-      .from(wrapper)
-      .save();
-
-    document.body.removeChild(wrapper);
-    showToast(`Đã tải tệp PDF minh chứng: ${filename}`, 'success');
-    return filename;
-  } catch (err) {
-    console.error('PDF generation error:', err);
-    showToast('Không thể tự động tạo tệp PDF. Vui lòng thử lại.', 'error');
-    return filename;
-  }
-}
-
-function buildProofEmailContent(sub, pdfFilename) {
-  const roleNames = {
-    t1: 'Dịch xuôi T1',
-    t2: 'Dịch xuôi T2',
-    bt1: 'Dịch ngược BT1',
-    bt2: 'Dịch ngược BT2'
-  };
-  const rk = (sub.roleKey || 't1').toUpperCase();
-  const roleLabel = roleNames[sub.roleKey] || rk;
-  const senderName = sub.submittedBy || (state.currentUser && state.currentUser.name) || rk;
+  const roleLabel = roleNames[rk] || rk.toUpperCase();
+  const senderName = sub.submittedBy || (state.currentUser && state.currentUser.name) || rk.toUpperCase();
   const senderEmail = sub.submittedByEmail || (state.currentUser && state.currentUser.email) || '';
   const timeStr = formatSavedTime(sub.submittedAt) || formatSavedTime(new Date().toISOString());
+  const orderedIds = getOrderedItemIds();
+
+  // Đưa trực tiếp toàn bộ nội dung các mục đã dịch vào thân Email
+  const itemsLines = orderedIds.map((id, idx) => {
+    const snapItem = (sub.snapshot && sub.snapshot[id]) || { text: '', note: '' };
+    const transText = stripLeadingNumber(snapItem.text || '').trim() || '(Trống)';
+    const noteText = (snapItem.note || '').trim();
+    return noteText
+      ? `${idx + 1}. ${transText}\n   [Ghi chú: ${noteText}]`
+      : `${idx + 1}. ${transText}`;
+  });
 
   const subject = `[Minh chứng ${roleLabel}] Chuyển ngữ Back-PAQ-10 - ${senderName}`;
   const body = [
     'Kính gửi Điều phối viên,',
     '',
-    `Tôi đã hoàn thành và gửi bản ${roleLabel} trên hệ thống Chuyển ngữ - Back Pain Attitudes Questionnaire.`,
-    'Tôi xin gửi kèm tệp PDF bản dịch để làm minh chứng với thông tin sau:',
-    `- Chuyên gia thực hiện: ${senderName}`,
-    `- Email người dịch: ${senderEmail}`,
-    `- Vai trò: ${roleLabel}`,
-    `- Thời gian gửi: ${timeStr}`,
-    `- Số mục hoàn thành: ${sub.completedCount}/${sub.totalCount}`,
-    `- Mã phiên bản lưu trữ: ${sub.id}`,
-    `- Tệp PDF đính kèm: ${pdfFilename}`,
+    `Tôi đã hoàn thành bản ${roleLabel} trên hệ thống Chuyển ngữ - Back Pain Attitudes Questionnaire.`,
+    `Chuyên gia: ${senderName} (${senderEmail})`,
+    `Thời gian: ${timeStr} | Hoàn thành: ${sub.completedCount}/${sub.totalCount} mục`,
+    `Mã bản dịch: ${sub.id}`,
+    '',
+    '=== NỘI DUNG BẢN DỊCH ===',
+    ...itemsLines,
     '',
     'Trân trọng,',
     senderName
@@ -1050,25 +877,25 @@ function ensureEmailProofModal() {
   modal.id = 'email-proof-modal';
   modal.className = 'no-print fixed inset-0 z-50 hidden items-center justify-center bg-sky-950/40 backdrop-blur-sm p-4';
   modal.innerHTML = `
-    <div class="bg-white rounded-2xl shadow-xl max-w-xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[90vh]">
+    <div class="bg-white rounded-2xl shadow-xl max-w-2xl w-full overflow-hidden border border-sky-200 flex flex-col max-h-[92vh]">
       <div class="bg-sky-100 text-sky-950 border-b border-sky-200 px-5 py-4 flex items-center justify-between shrink-0">
-        <h3 class="font-bold text-base">Gửi Email minh chứng PDF cho Điều phối viên</h3>
-        <button type="button" onclick="closeModal('email-proof-modal')" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
+        <h3 id="email-proof-modal-title" class="font-bold text-base">Bắt buộc gửi Email minh chứng cho Điều phối viên</h3>
+        <button type="button" onclick="cancelEmailProofModal()" class="text-sky-700 hover:text-sky-950 p-1 rounded-lg">✕</button>
       </div>
       <div class="p-5 space-y-3.5 overflow-y-auto flex-1">
-        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
-          <div class="font-bold">✓ Bản dịch đã được lưu lên hệ thống và tệp PDF minh chứng đã được tải về máy.</div>
-          <div>Tệp PDF: <strong id="proof-pdf-filename" class="font-mono"></strong></div>
-          <div class="text-emerald-800">Lưu ý: Vì quy định bảo mật của trình duyệt, khi mở trình soạn Email bằng chính tài khoản của bạn, vui lòng <strong>đính kèm tệp PDF vừa tải xuống</strong> rồi bấm Gửi.</div>
+        <div id="email-proof-mandatory-banner" class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+          <div class="font-bold">Bắt buộc gửi Email trước khi lưu vào hệ thống Điều phối viên:</div>
+          <div>1. Nhấn <strong>Mở Gmail soạn sẵn</strong> hoặc <strong>Mở ứng dụng Email mặc định</strong> để gửi toàn bộ nội dung bản dịch bằng chính email của bạn.</div>
+          <div>2. Sau khi bấm Gửi thành công trong hộp thư, tích ô xác nhận bên dưới và nhấn <strong>Hoàn tất & Lưu lên hệ thống</strong>. Nếu hủy bỏ, bản dịch sẽ chưa được ghi nhận.</div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Email người dịch (của bạn)</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Email người dịch</label>
             <input id="proof-sender-email" type="text" readonly class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-sky-200 bg-sky-50/50 text-sky-950 outline-none" />
           </div>
           <div>
-            <label for="proof-to-email" class="block text-xs font-semibold text-slate-700 mb-1">Email Điều phối viên (Người nhận)</label>
+            <label for="proof-to-email" class="block text-xs font-semibold text-slate-700 mb-1">Email Điều phối viên *</label>
             <input id="proof-to-email" type="text" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-white text-sky-950" />
           </div>
         </div>
@@ -1079,26 +906,88 @@ function ensureEmailProofModal() {
         </div>
 
         <div>
-          <label for="proof-body" class="block text-xs font-semibold text-slate-700 mb-1">Nội dung Email</label>
-          <textarea id="proof-body" rows="6" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30 text-sky-950"></textarea>
+          <div class="flex items-center justify-between mb-1">
+            <label for="proof-body" class="block text-xs font-semibold text-slate-700">Nội dung Email (chứa toàn bộ bản dịch)</label>
+            <button type="button" onclick="copyProofEmailBody()" class="text-xs font-semibold text-sky-700 hover:underline">Sao chép nội dung</button>
+          </div>
+          <textarea id="proof-body" rows="8" class="w-full px-3 py-2 text-xs rounded-xl border border-sky-200 focus:ring-2 focus:ring-sky-400 outline-none bg-sky-50/30 text-sky-950 leading-relaxed"></textarea>
         </div>
 
-        <div class="pt-2 border-t border-sky-100 flex flex-wrap gap-2">
-          <button type="button" onclick="openProofMailClient('mailto')" class="flex-1 min-w-[160px] py-2.5 px-3 text-xs font-bold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition">
-            Mở ứng dụng Email mặc định
-          </button>
-          <button type="button" onclick="openProofMailClient('gmail')" class="flex-1 min-w-[160px] py-2.5 px-3 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
-            Mở Gmail soạn sẵn
-          </button>
-          <button type="button" onclick="redownloadLastProofPdf()" class="py-2.5 px-3 text-xs font-semibold rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 transition">
-            Tải lại PDF
-          </button>
+        <div class="pt-2 border-t border-sky-100 space-y-3">
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="openProofMailClient('gmail')" class="flex-1 min-w-[160px] py-2.5 px-3 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
+              Bước 1: Mở Gmail soạn sẵn
+            </button>
+            <button type="button" onclick="openProofMailClient('mailto')" class="flex-1 min-w-[160px] py-2.5 px-3 text-xs font-bold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm transition">
+              Bước 1: Mở ứng dụng Email mặc định
+            </button>
+          </div>
+
+          <div id="email-proof-confirm-section" class="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200 space-y-3">
+            <label class="flex items-start gap-2.5 cursor-pointer select-none">
+              <input id="proof-sent-checkbox" type="checkbox" disabled onchange="toggleEmailSentCheckbox()" class="mt-0.5 w-4 h-4 rounded border-sky-300 text-emerald-600 focus:ring-emerald-500 disabled:opacity-40" />
+              <span id="proof-sent-checkbox-label" class="text-xs font-medium text-slate-500">
+                Vui lòng nhấn nút mở Gmail hoặc ứng dụng Email ở Bước 1 trước, sau đó tích xác nhận đã gửi Email thành công.
+              </span>
+            </label>
+            <div class="flex items-center justify-end gap-2">
+              <button type="button" onclick="cancelEmailProofModal()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition">
+                Hủy bỏ
+              </button>
+              <button id="proof-finalize-btn" type="button" disabled onclick="finalizeSubmissionAfterEmail()" class="px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm transition">
+                Bước 2: Xác nhận đã gửi Mail & Lưu lên hệ thống
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
   `;
   document.body.appendChild(modal);
   return modal;
+}
+
+function updateEmailConfirmControls() {
+  const checkbox = document.getElementById('proof-sent-checkbox');
+  const label = document.getElementById('proof-sent-checkbox-label');
+  const finalizeBtn = document.getElementById('proof-finalize-btn');
+  if (!checkbox || !finalizeBtn) return;
+
+  checkbox.disabled = !emailClientOpened;
+  if (label) {
+    if (emailClientOpened) {
+      label.className = 'text-xs font-semibold text-sky-950';
+      label.textContent = 'Tôi xác nhận đã bấm Gửi Email thành công tới Điều phối viên từ hộp thư của mình.';
+    } else {
+      label.className = 'text-xs font-medium text-slate-500';
+      label.textContent = 'Vui lòng nhấn nút mở Gmail hoặc ứng dụng Email ở Bước 1 trước, sau đó tích xác nhận đã gửi Email thành công.';
+    }
+  }
+  finalizeBtn.disabled = !(emailClientOpened && checkbox.checked);
+}
+
+function openMandatoryEmailSubmissionModal(pendingRecord) {
+  pendingEmailSubmission = pendingRecord;
+  emailClientOpened = false;
+
+  ensureEmailProofModal();
+  const coordEmails = getCoordinatorEmails().join(', ');
+  const { subject, body, senderEmail } = buildProofEmailContent(pendingRecord);
+
+  document.getElementById('email-proof-modal-title').textContent = 'Bắt buộc gửi Email minh chứng cho Điều phối viên';
+  document.getElementById('email-proof-mandatory-banner').classList.remove('hidden');
+  document.getElementById('email-proof-confirm-section').classList.remove('hidden');
+
+  document.getElementById('proof-sender-email').value = senderEmail;
+  document.getElementById('proof-to-email').value = coordEmails;
+  document.getElementById('proof-subject').value = subject;
+  document.getElementById('proof-body').value = body;
+
+  const checkbox = document.getElementById('proof-sent-checkbox');
+  if (checkbox) checkbox.checked = false;
+  updateEmailConfirmControls();
+
+  openModal('email-proof-modal');
 }
 
 function triggerMailtoLink(to, subject, body) {
@@ -1111,12 +1000,12 @@ function triggerMailtoLink(to, subject, body) {
   document.body.removeChild(a);
 }
 
-export function openProofMailClient(mode = 'mailto') {
+export function openProofMailClient(mode = 'gmail') {
   const to = (document.getElementById('proof-to-email')?.value || '').trim();
   const subject = (document.getElementById('proof-subject')?.value || '').trim();
   const body = (document.getElementById('proof-body')?.value || '').trim();
   if (!to) {
-    showToast('Vui lòng nhập Email của Điều phối viên.', 'error');
+    showToast('Vui lòng nhập Email của Điều phối viên trước khi gửi.', 'error');
     return;
   }
   if (mode === 'gmail') {
@@ -1125,55 +1014,143 @@ export function openProofMailClient(mode = 'mailto') {
   } else {
     triggerMailtoLink(to, subject, body);
   }
+  emailClientOpened = true;
+  updateEmailConfirmControls();
 }
 
-export async function redownloadLastProofPdf() {
-  if (lastProofSubmissionRecord) {
-    await downloadSubmissionPdf(lastProofSubmissionRecord);
+export function copyProofEmailBody() {
+  const body = document.getElementById('proof-body')?.value || '';
+  if (!body) return;
+  const ta = document.createElement('textarea');
+  ta.value = body;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (_) {}
+  document.body.removeChild(ta);
+  showToast('Đã sao chép toàn bộ nội dung Email.', 'success');
+}
+
+export function toggleEmailSentCheckbox() {
+  updateEmailConfirmControls();
+}
+
+export function cancelEmailProofModal() {
+  const wasPending = Boolean(pendingEmailSubmission);
+  pendingEmailSubmission = null;
+  emailClientOpened = false;
+  closeModal('email-proof-modal');
+  if (wasPending) {
+    showToast('Chưa hoàn tất gửi Email nên bản dịch chưa được lưu vào hệ thống của Điều phối viên.', 'info');
   }
 }
 
-async function handlePdfAndEmailProof(sub, autoTriggerMail = true) {
-  lastProofSubmissionRecord = sub;
-  const pdfFilename = await downloadSubmissionPdf(sub);
-  lastProofPdfFilename = pdfFilename;
+export async function finalizeSubmissionAfterEmail() {
+  if (!pendingEmailSubmission) return;
+  const checkbox = document.getElementById('proof-sent-checkbox');
+  const toEmail = (document.getElementById('proof-to-email')?.value || '').trim();
+  const finalizeBtn = document.getElementById('proof-finalize-btn');
+
+  if (!toEmail) {
+    showToast('Vui lòng nhập Email của Điều phối viên.', 'error');
+    return;
+  }
+  if (!emailClientOpened || !checkbox || !checkbox.checked) {
+    showToast('Bạn phải gửi Email thành công và tích xác nhận trước khi lưu lên hệ thống.', 'error');
+    return;
+  }
+  if (!isCloudReady()) {
+    showToast('Chưa kết nối Firebase.', 'error');
+    return;
+  }
+
+  if (finalizeBtn) finalizeBtn.disabled = true;
+
+  const sub = pendingEmailSubmission;
+  const roleKey = sub.roleKey;
+  const noteKey = `${roleKey}Note`;
+  const orderedIds = getOrderedItemIds();
+  const nowIso = new Date().toISOString();
+
+  try {
+    // Lưu các bản nháp còn dang dở của vai trò này lên Firestore trước khi chốt
+    for (const id of orderedIds) {
+      const snapItem = sub.snapshot[id] || { text: '', note: '' };
+      if (state.itemDrafts[id] && (roleKey in state.itemDrafts[id] || noteKey in state.itemDrafts[id])) {
+        const patch = {
+          [roleKey]: snapItem.text,
+          [noteKey]: snapItem.note,
+          [`${roleKey}UpdatedAt`]: nowIso
+        };
+        await setDoc(getItemDoc(id), patch, { merge: true });
+        Object.assign(state.items[id], patch);
+        delete state.itemDrafts[id][roleKey];
+        delete state.itemDrafts[id][noteKey];
+        if (Object.keys(state.itemDrafts[id]).length === 0) {
+          delete state.itemDrafts[id];
+        }
+      }
+    }
+
+    const submissionRecord = {
+      id: sub.id,
+      roleKey,
+      submitted: true,
+      submittedAt: nowIso,
+      submittedBy: sub.submittedBy,
+      submittedByEmail: sub.submittedByEmail,
+      emailSentTo: toEmail,
+      emailProofConfirmed: true,
+      completedCount: sub.completedCount,
+      totalCount: sub.totalCount,
+      snapshot: sub.snapshot
+    };
+
+    // Chỉ sau khi xác nhận gửi Email thành công mới lưu vào hệ thống của Điều phối viên
+    await setDoc(getSubmissionHistoryDoc(sub.id), submissionRecord);
+    await setDoc(getSubmissionsDoc(), { [roleKey]: submissionRecord }, { merge: true });
+    state.submissions[roleKey] = submissionRecord;
+    if (!Array.isArray(state.submissionHistory[roleKey])) state.submissionHistory[roleKey] = [];
+    state.submissionHistory[roleKey] = [
+      submissionRecord,
+      ...state.submissionHistory[roleKey].filter(x => x.id !== sub.id)
+    ];
+
+    pendingEmailSubmission = null;
+    emailClientOpened = false;
+    closeModal('email-proof-modal');
+    triggerRender();
+    showToast(`Đã xác nhận gửi Email và lưu bản dịch ${roleKey.toUpperCase()} lên hệ thống Điều phối viên!`, 'success');
+  } catch (err) {
+    console.error('Submit translation error:', err);
+    showToast('Lỗi khi lưu bản dịch lên Firebase.', 'error');
+    if (finalizeBtn) finalizeBtn.disabled = false;
+  }
+}
+
+export function openHistorySubmissionEmailProof(roleKey, versionId) {
+  const history = getRoleSubmissionHistory(roleKey);
+  const sub = history.find(x => x.id === versionId);
+  if (!sub) return;
+
+  pendingEmailSubmission = null;
+  emailClientOpened = false;
 
   ensureEmailProofModal();
-  const coordEmails = getCoordinatorEmails().join(', ');
-  const { subject, body, senderEmail } = buildProofEmailContent(sub, pdfFilename);
+  const coordEmails = sub.emailSentTo || getCoordinatorEmails().join(', ');
+  const { subject, body, senderEmail } = buildProofEmailContent(sub);
 
-  const fnEl = document.getElementById('proof-pdf-filename');
-  const senderEl = document.getElementById('proof-sender-email');
-  const toEl = document.getElementById('proof-to-email');
-  const subEl = document.getElementById('proof-subject');
-  const bodyEl = document.getElementById('proof-body');
+  document.getElementById('email-proof-modal-title').textContent = 'Gửi lại Email minh chứng cho Điều phối viên';
+  document.getElementById('email-proof-mandatory-banner').classList.add('hidden');
+  document.getElementById('email-proof-confirm-section').classList.add('hidden');
 
-  if (fnEl) fnEl.textContent = pdfFilename;
-  if (senderEl) senderEl.value = senderEmail;
-  if (toEl) toEl.value = coordEmails;
-  if (subEl) subEl.value = subject;
-  if (bodyEl) bodyEl.value = body;
+  document.getElementById('proof-sender-email').value = senderEmail;
+  document.getElementById('proof-to-email').value = coordEmails;
+  document.getElementById('proof-subject').value = subject;
+  document.getElementById('proof-body').value = body;
 
   openModal('email-proof-modal');
-
-  // Đồng thời kích hoạt mở ứng dụng email mặc định ngay khi có email Điều phối viên
-  if (autoTriggerMail && coordEmails) {
-    triggerMailtoLink(coordEmails, subject, body);
-  }
-}
-
-export async function downloadHistorySubmissionPdf(roleKey, versionId) {
-  const history = getRoleSubmissionHistory(roleKey);
-  const sub = history.find(x => x.id === versionId);
-  if (!sub) return;
-  await downloadSubmissionPdf(sub);
-}
-
-export async function openHistorySubmissionEmailProof(roleKey, versionId) {
-  const history = getRoleSubmissionHistory(roleKey);
-  const sub = history.find(x => x.id === versionId);
-  if (!sub) return;
-  await handlePdfAndEmailProof(sub, false);
 }
 
 // ============================================================================
@@ -1568,11 +1545,8 @@ export function buildSubmittedTranslationHTML(roleKey) {
                 </span>
               </div>
               <div class="flex items-center gap-2 flex-wrap">
-                <button type="button" onclick="event.preventDefault(); event.stopPropagation(); downloadHistorySubmissionPdf('${roleKey}', '${escapeAttr(sub.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 transition">
-                  Tải PDF
-                </button>
                 <button type="button" onclick="event.preventDefault(); event.stopPropagation(); openHistorySubmissionEmailProof('${roleKey}', '${escapeAttr(sub.id)}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition">
-                  Gửi Email minh chứng
+                  Gửi lại Email
                 </button>
                 <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   ${sub.completedCount ?? orderedIds.length}/${sub.totalCount ?? orderedIds.length} mục
@@ -1716,8 +1690,10 @@ export function registerCommonWindowHandlers(extraHandlers = {}) {
     openSubmittedModal,
     switchSubmittedModalRole,
     openProofMailClient,
-    redownloadLastProofPdf,
-    downloadHistorySubmissionPdf,
+    copyProofEmailBody,
+    toggleEmailSentCheckbox,
+    finalizeSubmissionAfterEmail,
+    cancelEmailProofModal,
     openHistorySubmissionEmailProof,
     ...extraHandlers
   });
