@@ -1,4 +1,39 @@
 // ============================================================================
+// Lõi dùng chung & đồng bộ Firebase Firestore (common.js)
+// ============================================================================
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  collection,
+  getDocs,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+export {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  setDoc,
+  deleteDoc,
+  serverTimestamp
+};
+
+// ============================================================================
 // 1. CẤU HÌNH FIREBASE
 // ============================================================================
 export const MANUAL_FIREBASE_CONFIG = {
