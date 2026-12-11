@@ -88,6 +88,114 @@ export const DEFAULT_SOURCE_ITEMS = [
   { id: 'ITEM_4', group: 'C', groupLabel: 'Các phần & 10 mục', source: '4. A twinge in your back can be the first sign of a serious injury' },
   { id: 'SEC_3', group: 'C', groupLabel: 'Các phần & 10 mục', source: 'THESE QUESTIONS ARE ABOUT WHAT YOU SHOULD DO IF YOU HAVE BACK PAIN' },
   { id: 'ITEM_5', group: 'C', groupLabel: 'Các phần & 10 mục', source: '5. If you have back pain you should avoid exercise' },
+  { id: 'ITEM_6', group: 'C', groupLabel: 'Các phần & 10 mục', source: '6. If you have back pain you should try to stay active' },
+  { id: 'SEC_4', group: 'C', groupLabel: 'Các phần & 10 mục', source: 'THESE QUESTIONS ARE ABOUT RECOVERING FROM BACK PAIN' },
+  { id: 'ITEM_7', group: 'C', groupLabel: 'Các phần & 10 mục', source: '7. Focussing on things other than your back helps you to recover from back pain' },
+  { id: 'ITEM_8', group: 'C', groupLabel: 'Các phần & 10 mục', source: '8. Expecting your back pain to get better helps you to recover from back pain' },
+  { id: 'ITEM_9', group: 'C', groupLabel: 'Các phần & 10 mục', source: '9. Once you have had back pain there is always a weakness' },
+  { id: 'ITEM_10', group: 'C', groupLabel: 'Các phần & 10 mục', source: '10. There is a high chance that an episode of back pain will not resolve' }
+];
+
+// ============================================================================
+// 2. BIẾN KẾT NỐI, THAM CHIẾU DỮ LIỆU & TRẠNG THÁI CHUNG
+// ============================================================================
+let app = null;
+let auth = null;
+let db = null;
+let fbUser = null;
+let isCloudConnected = false;
+let activeUnsubscribers = [];
+let currentPageKey = 'forward';
+let currentRenderCallback = () => {};
+let currentSubmittedModalFilterKey = 'ALL';
+
+export function getAuthInstance() { return auth; }
+export function getDbInstance() { return db; }
+export function getFbUser() { return fbUser; }
+export function isCloudReady() { return Boolean(isCloudConnected && db && fbUser); }
+export function triggerRender() {
+  if (typeof currentRenderCallback === 'function') currentRenderCallback();
+}
+
+export function getAccountsCol() {
+  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_accounts');
+}
+export function getAccountDoc(id) {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_accounts', id);
+}
+export function getItemsCol() {
+  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_items');
+}
+export function getItemDoc(itemId) {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_items', itemId);
+}
+export function getForwardDraftsCol() {
+  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_forward_drafts');
+}
+export function getForwardDraftDoc(translatorKey) {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_forward_drafts', translatorKey);
+}
+export function getSubmissionHistoryCol() {
+  return collection(db, 'artifacts', appId, 'public', 'data', 'beaton_submission_history');
+}
+export function getSubmissionHistoryDoc(versionId) {
+  return doc(db, 'artifacts', appId, 'public', 'data', 'beaton_submission_history', versionId);
+}
+
+export function createEmptyItemsMap() {
+  const map = {};
+  DEFAULT_SOURCE_ITEMS.forEach((item, idx) => {
+    map[item.id] = {
+      id: item.id,
+      order: idx,
+      group: item.group,
+      groupLabel: item.groupLabel,
+      source: item.source
+    };
+  });
+  return map;
+}
+
+export const state = {
+  currentUser: null,
+  activeTab: 'overview',
+  filterGroup: 'ALL',
+  searchQuery: '',
+  currentItemIndex: 0,
+  accounts: [],
+  items: createEmptyItemsMap(),
+  forwardDraftsByUser: {},
+  forwardSubmissions: [],
+  itemDrafts: {}
+};
+
+export function isCoordinatorUser() {
+  return Boolean(state.currentUser && normalizeRole(state.currentUser.role) === 'coordinator');
+}
+
+export function getMyTranslatorKey() {
+  if (state.currentUser && state.currentUser.id) return state.currentUser.id;
+  if (fbUser && fbUser.uid) return fbUser.uid;
+  return '';
+}
+
+export function sortAccountsList(list) {
+  return [...list].sort((a, b) => {
+    const ra = normalizeRole(a.role) === 'coordinator' ? 0 : 1;
+    const rb = normalizeRole(b.role) === 'coordinator' ? 0 : 1;
+    if (ra !== rb) return ra - rb;
+    return String(a.name || a.email || '').localeCompare(String(b.name || b.email || ''), 'vi');
+  });
+}
+
+// ============================================================================
+// 3. XÁC THỰC, ĐĂNG NHẬP GOOGLE & LẮNG NGHE DỮ LIỆU THỜI GIAN THỰC
+// ============================================================================
+export function hideLoadingScreen() {
+  const loader = document.getElementById('loading-screen');
+  if (loader) loader.classList.add('hidden');
+}
+
 export function showLoginScreen(errorMessage = '') {
   hideLoadingScreen();
   const workEl = document.getElementById('workspace-wrapper');
@@ -175,47 +283,6 @@ export async function handleGoogleLogin() {
   }
 }
 
-export function isCoordinatorUser() {
-  return Boolean(state.currentUser && normalizeRole(state.currentUser.role) === 'coordinator');
-}
-
-export function getMyTranslatorKey() {
-  if (state.currentUser && state.currentUser.id) return state.currentUser.id;
-  if (fbUser && fbUser.uid) return fbUser.uid;
-  return '';
-}
-
-export function sortAccountsList(list) {
-  return [...list].sort((a, b) => {
-    const ra = normalizeRole(a.role) === 'coordinator' ? 0 : 1;
-    const rb = normalizeRole(b.role) === 'coordinator' ? 0 : 1;
-    if (ra !== rb) return ra - rb;
-    return String(a.name || a.email || '').localeCompare(String(b.name || b.email || ''), 'vi');
-  });
-}
-
-// ============================================================================
-// 3. XÁC THỰC, PHÂN LUỒNG TRANG & LẮNG NGHE DỮ LIỆU THỜI GIAN THỰC
-// ============================================================================
-export function hideLoadingScreen() {
-  const loader = document.getElementById('loading-screen');
-  if (loader) loader.classList.add('hidden');
-}
-
-export function showLoginScreen() {
-  hideLoadingScreen();
-  const loginEl = document.getElementById('login-screen');
-  if (loginEl) loginEl.classList.remove('hidden');
-}
-
-export function showWorkspace() {
-  hideLoadingScreen();
-  const workEl = document.getElementById('workspace-wrapper');
-  if (workEl) workEl.classList.remove('hidden');
-  updateHeaderUserBar();
-  triggerRender();
-}
-
 export function updateHeaderUserBar() {
   if (!state.currentUser) return;
   const nameEl = document.getElementById('user-display-name');
@@ -231,11 +298,6 @@ export function updateHeaderUserBar() {
       nameEl.textContent = loginEmail || displayName || '—';
     }
   }
-
-  const backCoordLink = document.getElementById('back-to-coordinator-link');
-  if (backCoordLink) {
-    backCoordLink.classList.toggle('hidden', !isCoordinatorUser());
-  }
 }
 
 export function stopRealtimeListeners() {
@@ -243,22 +305,6 @@ export function stopRealtimeListeners() {
     try { fn(); } catch (_) {}
   });
   activeUnsubscribers = [];
-}
-
-function showLoadErrorOnSubpage(message) {
-  const loader = document.getElementById('loading-screen');
-  if (!loader) return;
-  loader.classList.remove('hidden');
-  loader.innerHTML = `
-    <div class="max-w-md w-full bg-white rounded-2xl border border-rose-200 shadow-lg p-6 text-center space-y-3">
-      <h2 class="text-base font-bold text-rose-700">Không thể tải trang</h2>
-      <p class="text-sm text-slate-600">${escapeHtml(message)}</p>
-      <div class="flex items-center justify-center gap-2 pt-2">
-        <button type="button" onclick="window.location.reload()" class="px-4 py-2 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white transition">Tải lại</button>
-        <button type="button" onclick="handleLogout()" class="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition">Quay lại đăng nhập</button>
-      </div>
-    </div>
-  `;
 }
 
 export function initPageAuth(pageKey, renderCallback) {
@@ -1287,7 +1333,6 @@ function renderSubmittedModalContent() {
         String(s.submittedByEmail || '').toLowerCase() === currentSubmittedModalFilterKey.toLowerCase()
       );
 
-  // Tạo bộ lọc nhanh theo người dịch cho Điều phối viên
   const uniqueTranslators = [];
   const seen = new Set();
   state.forwardSubmissions.forEach(s => {
