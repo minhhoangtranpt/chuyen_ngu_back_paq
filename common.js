@@ -413,6 +413,27 @@ export function initPageAuth(pageKey, renderCallback) {
 
 async function resolveUserProfileAndRoute(user) {
   const emailLower = (user.email || '').trim().toLowerCase();
+  const snap = await getDocs(getAccountsCol());
+  const allAccounts = [];
+  snap.forEach(d => allAccounts.push({ id: d.id, ...d.data() }));
+
+  let matched = allAccounts.find(
+    a =>
+      a.id === user.uid ||
+      a.authUid === user.uid ||
+      (a.email && a.email.trim().toLowerCase() === emailLower)
+  );
+
+  // Tự động gắn authUid vào hồ sơ đã có nếu chưa lưu
+  if (matched && matched.authUid !== user.uid) {
+    matched = { ...matched, authUid: user.uid };
+    try {
+      await setDoc(getAccountDoc(matched.id), { authUid: user.uid }, { merge: true });
+    } catch (err) {
+      console.warn('Không thể cập nhật authUid cho tài khoản:', err);
+    }
+  }
+
   // Trang Dịch xuôi: đăng nhập lần đầu yêu cầu nhập Họ và tên (Email khóa theo tài khoản Google)
   if (!matched && currentPageKey === 'forward') {
     const newProfile = {
