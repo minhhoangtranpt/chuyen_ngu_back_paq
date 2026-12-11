@@ -52,6 +52,9 @@ function renderT2Page() {
           <button type="button" onclick="openOriginalPreviewModal()" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 shadow-sm transition">
             Xem bản gốc
           </button>
+          <button type="button" onclick="downloadCurrentTranslationExcel('${ROLE_KEY}')" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-sky-200 bg-white hover:bg-sky-50 text-sky-900 shadow-sm transition">
+            Tải Excel
+          </button>
           <button type="button" onclick="openSubmittedModal('${ROLE_KEY}', false)" class="px-3.5 py-2 text-sm font-semibold rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 shadow-sm transition">
             Xem bản đã gửi
           </button>
