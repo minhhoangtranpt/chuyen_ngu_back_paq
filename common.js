@@ -190,6 +190,46 @@ export function sortAccountsList(list) {
   });
 }
 
+// Chuyển học hàm/học vị sang dạng viết tắt có dấu chấm (VD: "Phó Giáo sư (PGS.TS)" -> "PGS.TS.")
+export function getDegreeAbbreviation(degree) {
+  const raw = String(degree || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/\(([^)]+)\)/);
+  const abbr = (match ? match[1] : raw).trim();
+  if (!abbr) return '';
+  return abbr.endsWith('.') ? abbr : `${abbr}.`;
+}
+
+// Ghép học hàm/học vị vào trước họ tên nếu có (VD: "PGS.TS. Nguyễn Văn A")
+export function formatFullNameWithDegree(name, degree = '') {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return '';
+  const abbr = getDegreeAbbreviation(degree);
+  if (!abbr) return cleanName;
+  if (cleanName.toLowerCase().startsWith(abbr.toLowerCase())) {
+    return cleanName;
+  }
+  return `${abbr} ${cleanName}`;
+}
+
+// Lấy tên hiển thị kèm học hàm/học vị cho một bản dịch đã gửi (tự tra cứu hồ sơ nếu bản cũ chưa lưu sẵn)
+export function getSubmissionDisplayName(sub) {
+  if (!sub) return 'Người dịch xuôi';
+  const baseName = String(sub.submittedBy || '').trim();
+  let degree = sub.submittedByDegree || '';
+  if (!degree) {
+    const emailLower = String(sub.submittedByEmail || '').trim().toLowerCase();
+    const matchedAcc = state.accounts.find(a =>
+      (sub.translatorKey && a.id === sub.translatorKey) ||
+      (emailLower && String(a.email || '').trim().toLowerCase() === emailLower)
+    );
+    if (matchedAcc && matchedAcc.degree) {
+      degree = matchedAcc.degree;
+    }
+  }
+  return formatFullNameWithDegree(baseName, degree) || sub.submittedByEmail || 'Người dịch xuôi';
+}
+
 // ============================================================================
 // 3. XÁC THỰC, ĐĂNG NHẬP GOOGLE & LẮNG NGHE DỮ LIỆU THỜI GIAN THỰC
 // ============================================================================
@@ -244,6 +284,11 @@ export function showProfileSetupScreen(profileDraft) {
     setTimeout(() => nameEl.focus(), 50);
   }
 
+  const degreeEl = document.getElementById('setup-degree');
+  if (degreeEl) {
+    degreeEl.value = (profileDraft && profileDraft.degree) || '';
+  }
+
   const errEl = document.getElementById('setup-error');
   if (errEl) errEl.classList.add('hidden');
 
@@ -256,17 +301,32 @@ export function showProfileSetupScreen(profileDraft) {
 
 export function showWorkspace() {
   hideLoadingScreen();
-  pendingProfileUser = null;
   const loginEl = document.getElementById('login-screen');
   if (loginEl) loginEl.classList.add('hidden');
   const setupEl = document.getElementById('profile-setup-screen');
   if (setupEl) setupEl.classList.add('hidden');
-  const errBox = document.getElementById('login-error');
-  if (errBox) errBox.classList.add('hidden');
   const workEl = document.getElementById('workspace-wrapper');
   if (workEl) workEl.classList.remove('hidden');
   updateHeaderUserBar();
   triggerRender();
+}
+
+export function updateHeaderUserBar() {
+  const nameEl = document.getElementById('user-display-name');
+  if (!nameEl || !state.currentUser) return;
+  const email = (fbUser && fbUser.email) || state.currentUser.email || '';
+  const displayName = formatFullNameWithDegree(state.currentUser.name, state.currentUser.degree) || email || '—';
+  nameEl.innerHTML = `
+    <div class="text-xs font-bold text-sky-950 leading-tight">${escapeHtml(displayName)}</div>
+    ${email ? `<div class="text-[11px] font-mono text-sky-700 leading-tight">${escapeHtml(email)}</div>` : ''}
+  `;
+}
+
+export function stopRealtimeListeners() {
+  activeUnsubscribers.forEach(fn => {
+    try { fn(); } catch (_) {}
+  });
+  activeUnsubscribers = [];
 }
 
 function formatGoogleAuthError(err) {
@@ -321,30 +381,6 @@ export async function handleGoogleLogin() {
   }
 }
 
-export function updateHeaderUserBar() {
-  if (!state.currentUser) return;
-  const nameEl = document.getElementById('user-display-name');
-  if (nameEl) {
-    const displayName = (state.currentUser.name || '').trim();
-    const loginEmail = ((fbUser && fbUser.email) || state.currentUser.email || '').trim();
-    if (displayName && loginEmail && displayName.toLowerCase() !== loginEmail.toLowerCase()) {
-      nameEl.innerHTML = `
-        <div class="text-xs font-bold text-sky-950 leading-tight">${escapeHtml(displayName)}</div>
-        <div class="text-[11px] font-mono text-sky-700 leading-tight">${escapeHtml(loginEmail)}</div>
-      `;
-    } else {
-      nameEl.textContent = loginEmail || displayName || '—';
-    }
-  }
-}
-
-export function stopRealtimeListeners() {
-  activeUnsubscribers.forEach(fn => {
-    try { fn(); } catch (_) {}
-  });
-  activeUnsubscribers = [];
-}
-
 export function initPageAuth(pageKey, renderCallback) {
   currentPageKey = pageKey || 'forward';
   currentRenderCallback = typeof renderCallback === 'function' ? renderCallback : () => {};
@@ -370,25 +406,17 @@ export function initPageAuth(pageKey, renderCallback) {
 
     let resolvedFirstAuth = false;
     const fallbackTimer = setTimeout(() => {
-      if (!resolvedFirstAuth) {
-        showLoginScreen('Kết nối hệ thống bị quá thời gian. Vui lòng thử đăng nhập lại.');
-      }
-    }, 5000);
+      if (!resolvedFirstAuth) showLoginScreen();
+    }, 6000);
 
     onAuthStateChanged(auth, async (user) => {
       resolvedFirstAuth = true;
       clearTimeout(fallbackTimer);
 
-      if (user && user.isAnonymous) {
-        try { await signOut(auth); } catch (_) {}
-        fbUser = null;
-        state.currentUser = null;
-        stopRealtimeListeners();
-        showLoginScreen();
-        return;
-      }
-
-      if (!user) {
+      if (!user || user.isAnonymous) {
+        if (user && user.isAnonymous) {
+          try { await signOut(auth); } catch (_) {}
+        }
         fbUser = null;
         state.currentUser = null;
         stopRealtimeListeners();
@@ -407,7 +435,7 @@ export function initPageAuth(pageKey, renderCallback) {
   } catch (err) {
     console.error('Lỗi khởi tạo hệ thống:', err);
     isCloudConnected = false;
-    showLoginScreen('Lỗi khởi tạo hệ thống.');
+    showLoginScreen();
   }
 }
 
@@ -418,100 +446,70 @@ async function resolveUserProfileAndRoute(user) {
   snap.forEach(d => allAccounts.push({ id: d.id, ...d.data() }));
 
   let matched = allAccounts.find(
-    a =>
-      a.id === user.uid ||
-      a.authUid === user.uid ||
-      (a.email && a.email.trim().toLowerCase() === emailLower)
+    a => a.id === user.uid || a.authUid === user.uid || (a.email && a.email.trim().toLowerCase() === emailLower)
   );
 
-  // Tự động gắn authUid vào hồ sơ đã có nếu chưa lưu
-  if (matched && matched.authUid !== user.uid) {
-    matched = { ...matched, authUid: user.uid };
-    try {
-      await setDoc(getAccountDoc(matched.id), { authUid: user.uid }, { merge: true });
-    } catch (err) {
-      console.warn('Không thể cập nhật authUid cho tài khoản:', err);
+  if (currentPageKey === 'coordinator') {
+    if (!matched && allAccounts.length === 0) {
+      matched = {
+        id: user.uid,
+        authUid: user.uid,
+        email: emailLower,
+        role: 'coordinator',
+        name: user.displayName || emailLower.split('@')[0] || 'Điều phối viên',
+        degree: '',
+        specialty: '',
+        org: '',
+        profileCompleted: true
+      };
+      await setDoc(getAccountDoc(user.uid), matched, { merge: true });
+      allAccounts.push(matched);
     }
-  }
 
-  // Trang Dịch xuôi: đăng nhập lần đầu yêu cầu nhập Họ và tên (Email khóa theo tài khoản Google)
-  if (!matched && currentPageKey === 'forward') {
-    const newProfile = {
-      id: user.uid,
-      authUid: user.uid,
-      email: emailLower,
-      role: 'forward',
-      name: '',
-      degree: '',
-      specialty: '',
-      org: '',
-      profileCompleted: false
-    };
-    const hasSetupScreen = Boolean(document.getElementById('profile-setup-screen'));
-    if (hasSetupScreen) {
-      pendingAllAccounts = allAccounts;
-      showProfileSetupScreen(newProfile);
+    if (!matched || normalizeRole(matched.role) !== 'coordinator') {
+      await signOut(auth);
+      showLoginScreen('Tài khoản Google này không có quyền Điều phối viên.');
       return;
     }
-    newProfile.name = user.displayName || emailLower.split('@')[0] || 'Dịch giả xuôi';
-    newProfile.profileCompleted = true;
-    try {
-      await setDoc(getAccountDoc(user.uid), newProfile, { merge: true });
-    } catch (err) {
-      console.warn('Không thể ghi tự động hồ sơ tài khoản mới:', err);
+  } else {
+    // Trang Dịch xuôi: cho phép mọi tài khoản Google đăng nhập trực tiếp không cần cấp quyền trước
+    if (!matched) {
+      pendingAllAccounts = allAccounts;
+      showProfileSetupScreen({
+        id: user.uid,
+        authUid: user.uid,
+        email: emailLower,
+        role: 'forward',
+        name: user.displayName || '',
+        degree: '',
+        specialty: '',
+        org: '',
+        profileCompleted: false
+      });
+      return;
     }
-    matched = newProfile;
-    allAccounts.push(matched);
+
+    if (matched.profileCompleted === false || !String(matched.name || '').trim()) {
+      pendingAllAccounts = allAccounts;
+      showProfileSetupScreen({
+        ...matched,
+        authUid: user.uid,
+        email: emailLower
+      });
+      return;
+    }
   }
 
-  // Nếu tài khoản đã có nhưng chưa hoàn tất bước nhập họ tên lần đầu trên trang Dịch xuôi
-  if (matched && currentPageKey === 'forward' && matched.profileCompleted === false && document.getElementById('profile-setup-screen')) {
-    pendingAllAccounts = allAccounts;
-    showProfileSetupScreen({
-      ...matched,
-      email: emailLower
-    });
-    return;
-  }
-
-  // Trang Điều phối viên: tài khoản đầu tiên đăng nhập khi chưa có Điều phối viên nào sẽ được gán quyền Điều phối viên
-  const hasAnyCoordinator = allAccounts.some(a => normalizeRole(a.role) === 'coordinator');
-  if (!matched && currentPageKey === 'coordinator' && !hasAnyCoordinator) {
-    matched = {
-      id: user.uid,
-      authUid: user.uid,
-      email: emailLower,
-      role: 'coordinator',
-      name: user.displayName || emailLower.split('@')[0] || 'Điều phối viên',
-      degree: '',
-      specialty: '',
-      org: ''
-    };
-    await setDoc(getAccountDoc(user.uid), matched, { merge: true });
-    allAccounts.push(matched);
-  }
-
-  if (!matched) {
-    await signOut(auth);
-    fbUser = null;
-    state.currentUser = null;
-    showLoginScreen('Tài khoản này không có quyền truy cập trang Điều phối viên.');
-    return;
-  }
-
-  const normalizedRole = normalizeRole(matched.role);
-
-  // Trang Điều phối viên chỉ cho phép tài khoản có vai trò Điều phối viên
-  if (currentPageKey === 'coordinator' && normalizedRole !== 'coordinator') {
-    await signOut(auth);
-    fbUser = null;
-    state.currentUser = null;
-    showLoginScreen('Tài khoản này không có quyền truy cập trang Điều phối viên.');
-    return;
+  if (matched.authUid !== user.uid) {
+    matched.authUid = user.uid;
+    try {
+      await setDoc(getAccountDoc(matched.id), { authUid: user.uid }, { merge: true });
+    } catch (_) {}
   }
 
   state.accounts = sortAccountsList(allAccounts);
   state.currentUser = matched;
+  state.activeTab = currentPageKey === 'coordinator' ? 'overview' : 'forward';
   state.filterGroup = 'ALL';
   state.searchQuery = '';
   state.currentItemIndex = 0;
@@ -528,9 +526,11 @@ export async function handleProfileSetupSubmit(e) {
   }
 
   const nameEl = document.getElementById('setup-name');
+  const degreeEl = document.getElementById('setup-degree');
   const errEl = document.getElementById('setup-error');
   const btnEl = document.getElementById('setup-submit-btn');
   const fullName = (nameEl ? nameEl.value : '').trim();
+  const degreeVal = (degreeEl ? degreeEl.value : '').trim();
 
   if (!fullName) {
     if (errEl) {
@@ -554,6 +554,7 @@ export async function handleProfileSetupSubmit(e) {
     authUid: fbUser.uid,
     email: lockedEmail,
     name: fullName,
+    degree: degreeVal,
     profileCompleted: true
   };
 
@@ -575,7 +576,7 @@ export async function handleProfileSetupSubmit(e) {
 
     startRealtimeListeners();
     showWorkspace();
-    showToast(`Chào mừng ${fullName}!`, 'success');
+    showToast(`Chào mừng ${formatFullNameWithDegree(fullName, degreeVal)}!`, 'success');
   } catch (err) {
     console.error('Lỗi lưu thông tin lần đầu:', err);
     if (errEl) {
@@ -886,7 +887,7 @@ export function confirmSaveItemDraft(id, afterSave = null) {
 
       const payload = {
         translatorId: myKey,
-        translatorName: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || '',
+        translatorName: formatFullNameWithDegree(state.currentUser && state.currentUser.name, state.currentUser && state.currentUser.degree) || (state.currentUser && state.currentUser.email) || '',
         translatorEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
         updatedAt: nowIso,
         items: {
@@ -959,7 +960,7 @@ export function confirmSubmitForwardTranslation() {
         if (Object.keys(draftItemsPatch).length > 0) {
           await setDoc(getForwardDraftDoc(myKey), {
             translatorId: myKey,
-            translatorName: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || '',
+            translatorName: formatFullNameWithDegree(state.currentUser && state.currentUser.name, state.currentUser && state.currentUser.degree) || (state.currentUser && state.currentUser.email) || '',
             translatorEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
             updatedAt: nowIso,
             items: draftItemsPatch
@@ -971,13 +972,19 @@ export function confirmSubmitForwardTranslation() {
         }
 
         const versionId = `forward_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const fullDisplayName = formatFullNameWithDegree(
+          state.currentUser && state.currentUser.name,
+          state.currentUser && state.currentUser.degree
+        ) || (state.currentUser && state.currentUser.email) || 'Người dịch xuôi';
+
         const baseRecord = {
           id: versionId,
           roleKey: 'forward',
           translatorKey: myKey,
           submitted: true,
           submittedAt: nowIso,
-          submittedBy: (state.currentUser && (state.currentUser.name || state.currentUser.email)) || 'Người dịch xuôi',
+          submittedBy: fullDisplayName,
+          submittedByDegree: (state.currentUser && state.currentUser.degree) || '',
           submittedByEmail: (fbUser && fbUser.email) || (state.currentUser && state.currentUser.email) || '',
           submittedByUid: (fbUser && fbUser.uid) || '',
           completedCount,
@@ -1077,9 +1084,10 @@ export async function downloadSubmittedTranslationExcel(versionId) {
   }
 
   const sentTime = formatSavedTime(sub.serverTimestamp || sub.submittedAt) || '—';
+  const senderDisplayName = getSubmissionDisplayName(sub);
   const metaRows = [
     ['BẢN DỊCH XUÔI ĐÃ GỬI BACK-PAQ-10', ''],
-    ['Người gửi', `${sub.submittedBy || '—'}${sub.submittedByEmail ? ` (${sub.submittedByEmail})` : ''}`],
+    ['Người gửi', `${senderDisplayName}${sub.submittedByEmail ? ` (${sub.submittedByEmail})` : ''}`],
     ['Thời gian gửi', sentTime],
     ['Tiến độ hoàn thành', `${completedCount}/${totalCount} mục`]
   ];
@@ -1102,7 +1110,7 @@ export async function downloadSubmittedTranslationExcel(versionId) {
     ];
   });
 
-  const safeName = String(sub.submittedBy || 'DichXuoi').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 28);
+  const safeName = String(senderDisplayName || 'DichXuoi').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 28);
   const dateStamp = (sub.submittedAt || new Date().toISOString()).slice(0, 10);
   const filenameBase = `BanDichXuoi_${safeName}_${dateStamp}`;
   await exportRowsToExcelFile(filenameBase, 'BanDichXuoi', metaRows, headerRow, dataRows);
@@ -1426,7 +1434,7 @@ export function buildSubmittedListHTML(submissionsList) {
                 <span class="px-2.5 py-0.5 rounded-lg text-xs font-bold ${isLatest ? 'bg-sky-500 text-white' : 'bg-sky-100 text-sky-900'}">
                   Bản #${versionNum}${isLatest ? ' • Mới nhất' : ''}
                 </span>
-                <span class="text-sm font-bold text-sky-950">${escapeHtml(sub.submittedBy || 'Người dịch xuôi')}</span>
+                <span class="text-sm font-bold text-sky-950">${escapeHtml(getSubmissionDisplayName(sub))}</span>
                 ${sub.submittedByEmail ? `<span class="text-xs font-mono text-sky-700">(${escapeHtml(sub.submittedByEmail)})</span>` : ''}
                 <span class="text-xs text-slate-600">
                   • Lúc: <strong class="text-sky-900">${displayTime}</strong>
@@ -1490,7 +1498,7 @@ function renderSubmittedModalContent() {
     const key = s.translatorKey || String(s.submittedByEmail || '').toLowerCase() || s.submittedBy || 'unknown';
     if (!seen.has(key)) {
       seen.add(key);
-      uniqueTranslators.push({ key, label: s.submittedBy || s.submittedByEmail || 'Người dịch' });
+      uniqueTranslators.push({ key, label: getSubmissionDisplayName(s) });
     }
   });
 
